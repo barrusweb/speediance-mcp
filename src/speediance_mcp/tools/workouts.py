@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from ..library import accessory_names, summarize_exercise, variant_id
+from ..library import accessory_names, is_row_ski, summarize_exercise, variant_id
 from ..speediance.client import Rejected
 from ..speediance.writes import build_template, read_template, sets_for_kind, validate_sets, verify
 from ._common import resolve_group
@@ -63,9 +63,16 @@ def get_workout(app, code: str) -> dict:
     for exercise in workout["exercises"]:
         raw = variants.get(exercise["actionLibraryId"])
         if raw:
-            exercise["kind"] = summarize_exercise(raw)["kind"]
+            exercise["kind"] = _row_ski_kind(raw, summarize_exercise(raw)["kind"],
+                                             any(s.get("level") for s in exercise["sets"]))
             exercise["sets"] = sets_for_kind(exercise["kind"], exercise["sets"])
     return {**workout, "displayUnit": app.api.unit}
+
+
+def _row_ski_kind(raw: dict, kind: str, has_level: bool) -> str:
+    """Rowing/ski pieces are timed; with a resistance level they are written like Vita sets (per-set
+    `level`), which the machine applies as the resistance level."""
+    return "level" if kind == "timed" and has_level and is_row_ski(raw) else kind
 
 
 def _as_int(value, field: str, number: int) -> int:
@@ -89,6 +96,10 @@ def _resolve_specs(app, exercises) -> list[dict]:
         vid = variant_id(raw_by_id.get(item["groupId"]) or {})
         if vid is None:
             raise ToolError(f"{item['name']} has no playable variant in the library.")
+        raw_sets = exercise.get("sets")
+        item = dict(item, kind=_row_ski_kind(raw_by_id.get(item["groupId"]) or {}, item["kind"],
+                                            isinstance(raw_sets, list) and any(
+                                                isinstance(s, dict) and s.get("level") for s in raw_sets)))
         raw_rest = exercise.get("rest_seconds")
         rest_seconds = 60 if raw_rest is None else _as_int(raw_rest, "rest_seconds", number)
         try:
@@ -110,6 +121,7 @@ def _specs_from_stored(app, detail: dict) -> list[dict]:
             raise ToolError(f"Can't rebuild '{exercise['name']}' — it's no longer in the library. "
                             "Pass the full exercises list instead.")
         item = summarize_exercise(raw, names)
+        item["kind"] = _row_ski_kind(raw, item["kind"], any(s.get("level") for s in exercise["sets"]))
         preset_load = not _explicit_preset(exercise.get("presetId"))
         if item["kind"] == "reps" and not preset_load:
             preset_load = any(not s["weight"] for s in exercise["sets"])
@@ -176,7 +188,10 @@ def _clean_name(name) -> str:
 def create_workout(app, name: str, exercises: list[dict]) -> dict:
     """Create a custom workout template. `exercises` is an ordered list of
     {"name": "..." or "group_id": N, "sets": [...], "rest_seconds": 60}. Sets by movement kind:
-    reps -> {"reps": 10, "weight": 50}; timed -> {"seconds": 45}; Vita (level) -> {"seconds": 30, "level": 12}.
+    reps -> {"reps": 10, "weight": 50}; timed -> {"seconds": 45}; Vita (level) -> {"seconds": 30, "level": 12};
+    rowing/ski -> {"seconds": 240, "level": 6} where level is the resistance level (optional; if given, give it
+    on every set). The machine applies only the FIRST set's level to an exercise entry, so pieces at different
+    resistances must be separate entries.
     Optional per set: "side" 1=left / 2=right (unilateral moves alternate automatically), "rest", and on
     reps sets "mode": "standard" | "eccentric" | "chains" (Dynamic Weight; omitted = standard. get_workout shows each set's mode: pass it back
     to keep it).

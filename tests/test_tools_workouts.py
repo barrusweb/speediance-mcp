@@ -412,3 +412,46 @@ class TestRebuildRefusesPresetLoads(unittest.TestCase):
                 app, _ = make_app(self, store.routes())
                 workouts.update_workout(app, "a" * 24, name="Pull Day v2")
                 self.assertEqual(len(store.posts), 1)
+
+
+class TestRowSkiResistanceLevel(unittest.TestCase):
+    """training-hub patch: on rowing/ski movements a set's `level` is the machine's resistance level."""
+
+    def _create(self, sets):
+        store = TemplateStore()
+        app, _ = make_app(self, store.routes())
+        workouts.create_workout(app, "Row", [{"name": "aerobic rowing", "sets": sets}])
+        return store, app
+
+    def test_levels_are_written_on_rowing_pieces(self):
+        store, _ = self._create([{"seconds": 240, "level": 6, "rest": 0}, {"seconds": 180, "level": 6, "rest": 0}])
+        action = store.posts[0]["actionLibraryList"][0]
+        self.assertEqual((action["setsAndReps"], action["level"], action["completionMethod"]),
+                         ("240,180", "6,6", "2,2"))
+
+    def test_rowing_without_level_stays_plain_timed(self):
+        store, _ = self._create([{"seconds": 600}])
+        self.assertEqual(store.posts[0]["actionLibraryList"][0]["level"], "0")
+
+    def test_a_level_on_some_pieces_only_is_refused(self):
+        store = TemplateStore()
+        app, _ = make_app(self, store.routes())
+        with self.assertRaises(ToolError):
+            workouts.create_workout(app, "Row", [{"name": "aerobic rowing",
+                                                  "sets": [{"seconds": 60, "level": 3}, {"seconds": 60}]}])
+        self.assertEqual(store.posts, [])
+
+    def test_stored_levels_show_in_get_workout_and_survive_a_rename(self):
+        store, app = self._create([{"seconds": 300, "level": 4, "rest": 0}])
+        code = store.rows[-1]["code"]
+        got = workouts.get_workout(app, code)
+        self.assertEqual(got["exercises"][0]["kind"], "level")
+        self.assertEqual(got["exercises"][0]["sets"][0]["level"], 4)
+        workouts.update_workout(app, code, name="Row v2")
+        self.assertEqual(store.posts[-1]["actionLibraryList"][0]["level"], "4")
+
+    def test_level_on_a_non_rowing_timed_move_is_not_a_resistance(self):
+        from speediance_mcp.library import is_row_ski
+        self.assertTrue(is_row_ski({"accessories": "4,8"}))
+        self.assertTrue(is_row_ski({"accessories": "", "tabName": "Row & Ski"}))
+        self.assertFalse(is_row_ski({"accessories": "5", "tabName": "Training"}))

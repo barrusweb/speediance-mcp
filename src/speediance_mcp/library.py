@@ -40,6 +40,16 @@ def summarize_exercise(raw: dict, names: dict[int, str] | None = None) -> dict:
     }
 
 
+# Rowing (8) and ski (7) attachments. On these movements a custom template's per-set `level` is the machine's
+# resistance level (verified live 2026-12-10: the machine applies the FIRST set's level to the whole exercise
+# entry, so pieces at different resistances need separate entries).
+ROW_SKI_ACCESSORIES = {7, 8}
+
+
+def is_row_ski(raw: dict) -> bool:
+    return bool(ROW_SKI_ACCESSORIES & set(_ids(raw.get("accessories")))) or raw.get("tabName") == "Row & Ski"
+
+
 def variant_id(raw: dict) -> int | None:
     variants = raw.get("actionLibraryList") or []
     return variants[0].get("id") if variants else None
