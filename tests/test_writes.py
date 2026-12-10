@@ -248,3 +248,45 @@ class TestVerifyStricter(unittest.TestCase):
             "leftRight": a["leftRight"], "breakTime2": a["breakTime2"]}]}
         problems = writes.verify(body, stored)
         self.assertTrue(any("preset" in p for p in problems))
+
+
+class TestDynamicWeightModes(unittest.TestCase):
+    """training-hub patch: per-set Dynamic Weight mode (sportMode 1 standard, 2 chains, 3 eccentric)."""
+
+    def test_validate_accepts_names_and_codes_and_omits_when_absent(self):
+        out = writes.validate_sets("reps", [{"reps": 8, "weight": 50}, {"reps": 8, "weight": 50, "mode": "eccentric"},
+                                            {"reps": 8, "weight": 50, "mode": "Standard"}, {"reps": 8, "weight": 50, "mode": 3}])
+        self.assertNotIn("mode", out[0])
+        self.assertEqual([s.get("mode") for s in out[1:]], [3, 1, 3])
+
+    def test_validate_rejects_unknown_modes_and_eccentric_on_timed_sets(self):
+        for bad in ("spotter", 4, True, 3.0):
+            with self.assertRaises(ValueError):
+                writes.validate_sets("reps", [{"reps": 8, "weight": 50, "mode": bad}])
+        with self.assertRaises(ValueError):
+            writes.validate_sets("timed", [{"seconds": 30, "mode": "eccentric"}])
+
+    def test_explicit_modes_win_over_stored_csv_and_follow_set_count(self):
+        sets = writes.validate_sets("reps", [{"reps": 8, "weight": 50}] * 2
+                                    + [{"reps": 8, "weight": 50, "mode": "eccentric"}] * 2)
+        spec = dict(ROW, sets=sets, sportMode="1,1")  # stale stored CSV with a different set count
+        action = writes.build_template("x", [spec], unit="lb", device_type=1)["actionLibraryList"][0]
+        self.assertEqual(action["sportMode"], "1,1,3,3")
+
+    def test_read_back_names_modes_and_round_trips(self):
+        detail = {"id": 1, "code": "c", "name": "n", "actionLibraryList": [
+            {"sort": 1, "title": "Row", "actionLibraryId": 3210, "templatePresetId": -1, "setsAndReps": "8,8,8",
+             "weights": "50,50,50", "level": "0,0,0", "leftRight": "0,0,0", "breakTime2": "75,75,75",
+             "sportMode": "1,3,3"}]}
+        sets = writes.sets_for_kind("reps", writes.read_template(detail)["exercises"][0]["sets"])
+        self.assertEqual([s["mode"] for s in sets], ["standard", "eccentric", "eccentric"])
+        again = writes.validate_sets("reps", sets)
+        body = writes.build_template("x", [dict(ROW, sets=again)], unit="lb", device_type=1)
+        self.assertEqual(body["actionLibraryList"][0]["sportMode"], "1,3,3")
+
+    def test_verify_flags_a_mode_mismatch(self):
+        sets = writes.validate_sets("reps", [{"reps": 8, "weight": 50, "mode": "eccentric"}])
+        body = writes.build_template("x", [dict(ROW, sets=sets)], unit="lb", device_type=1)
+        stored = {"actionLibraryList": [dict(body["actionLibraryList"][0], sportMode="1")]}
+        self.assertTrue(any("modes sent 3" in p for p in writes.verify(body, stored)))
+        self.assertEqual(writes.verify(body, {"actionLibraryList": [dict(body["actionLibraryList"][0])]}), [])

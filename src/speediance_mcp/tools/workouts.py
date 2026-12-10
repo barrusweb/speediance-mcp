@@ -177,7 +177,9 @@ def create_workout(app, name: str, exercises: list[dict]) -> dict:
     """Create a custom workout template. `exercises` is an ordered list of
     {"name": "..." or "group_id": N, "sets": [...], "rest_seconds": 60}. Sets by movement kind:
     reps -> {"reps": 10, "weight": 50}; timed -> {"seconds": 45}; Vita (level) -> {"seconds": 30, "level": 12}.
-    Optional per set: "side" 1=left / 2=right (unilateral moves alternate automatically), "rest".
+    Optional per set: "side" 1=left / 2=right (unilateral moves alternate automatically), "rest", and on
+    reps sets "mode": "standard" | "eccentric" | "chains" (Dynamic Weight; omitted = standard. get_workout shows each set's mode: pass it back
+    to keep it).
     Weights are in displayUnit. The template is read back after saving; verified:false means Speediance
     stored something different — tell the user. Never program a ⊘avoided movement unless asked by name.
     The reply carries the user's hardConstraints and legacyUnreviewed facts when there are any.

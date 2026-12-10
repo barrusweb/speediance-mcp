@@ -322,6 +322,24 @@ class TestWorkoutTools(unittest.TestCase):
         self.assertEqual(body["actionLibraryList"][0]["sportMode"], "3,3")
         self.assertEqual(body["actionLibraryList"][0]["selectCompletionMethod"], "4,4")
 
+    def test_eccentric_mode_survives_get_then_update_with_more_sets(self):
+        """training-hub patch: get_workout shows per-set modes; passing them back (plus a new set) keeps them."""
+        store = TemplateStore()
+        detail = copy.deepcopy(fx.TEMPLATE_9001)
+        action = detail["actionLibraryList"][0]
+        n = len(str(action["setsAndReps"]).split(","))
+        action["sportMode"] = ",".join(["1"] * (n - 1) + ["3"])
+        store.details[fx.TEMPLATES[0]["code"]] = detail
+        app, _ = make_app(self, store.routes())
+        got = workouts.get_workout(app, "a" * 24)
+        first = got["exercises"][0]
+        self.assertEqual(first["sets"][-1]["mode"], "eccentric")
+        first["sets"].append(dict(first["sets"][-1]))  # add a set, eccentric like the last one
+        workouts.update_workout(app, "a" * 24, exercises=[
+            {"name": e["name"], "sets": e["sets"]} for e in got["exercises"]])
+        sent = store.posts[0]["actionLibraryList"][0]["sportMode"]
+        self.assertEqual(sent, ",".join(["1"] * (n - 1) + ["3", "3"]))
+
     def test_update_exercises_only_ignores_long_existing_name(self):
         store = TemplateStore()
         long_name = "x" * 90  # longer than MAX_NAME=60, as the app itself might allow

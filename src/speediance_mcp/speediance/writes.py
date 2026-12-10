@@ -13,6 +13,12 @@ import math
 KG_LB_SCALE = 2.2
 MAX_WEIGHT = 1000.0
 
+# Dynamic Weight modes, stored per set in `sportMode`. 1 standard and 3 eccentric are agreed by
+# pookey/speediance-cli and hbui3/UnofficialSpeedianceWorkoutManager; hbui3 also has 2 = chains, which
+# pookey calls unverified. Chains is accepted so a stored chains set survives an edit unchanged.
+SPORT_MODES = {"standard": 1, "chains": 2, "eccentric": 3}
+SPORT_MODE_NAMES = {1: "standard", 2: "chains", 3: "eccentric"}
+
 
 def _int(value, default=0) -> int:
     try:
@@ -87,6 +93,29 @@ def _set_side(raw: dict, number: int) -> int | None:
     return int(as_float) or None
 
 
+def _set_mode(raw: dict, kind: str, number: int) -> int | None:
+    """Optional Dynamic Weight mode for a set: "standard" or "eccentric" (or 1 / 3). None = not given."""
+    value = raw.get("mode")
+    if value is None or value == "":
+        return None
+    if isinstance(value, str) and value.strip().lower() in SPORT_MODES:
+        mode = SPORT_MODES[value.strip().lower()]
+    elif not isinstance(value, bool) and isinstance(value, int) and value in SPORT_MODES.values():
+        mode = value
+    else:
+        raise ValueError(f"set {number}: mode must be one of {', '.join(SPORT_MODES)}")
+    if kind != "reps" and mode != SPORT_MODES["standard"]:
+        raise ValueError(f"set {number}: only weighted reps sets can use {SPORT_MODE_NAMES[mode]} mode")
+    return mode
+
+
+def _with_mode(set_: dict, mode) -> dict:
+    """Add "mode" only when there is one, so sets without Dynamic Weight look exactly as before."""
+    if mode is not None:
+        set_["mode"] = mode
+    return set_
+
+
 def validate_sets(kind: str, sets, default_rest: int = 60) -> list[dict]:
     if not isinstance(sets, list) or not sets:
         raise ValueError("needs at least one set")
@@ -105,7 +134,8 @@ def validate_sets(kind: str, sets, default_rest: int = 60) -> list[dict]:
             weight = _weight(raw, number)
             if not 1 <= reps <= 100:
                 raise ValueError(f"set {number}: reps must be 1-100")
-            out.append({"reps": reps, "weight": weight, "side": side, "rest": rest})
+            out.append(_with_mode({"reps": reps, "weight": weight, "side": side, "rest": rest},
+                                  _set_mode(raw, kind, number)))
         else:
             seconds = _whole(raw, "seconds", number)
             if not 1 <= seconds <= 3600:
@@ -115,7 +145,8 @@ def validate_sets(kind: str, sets, default_rest: int = 60) -> list[dict]:
                 level = _whole(raw, "level", number)
                 if level < 1:
                     raise ValueError(f"set {number}: Vita movements need a level of 1 or more")
-            out.append({"seconds": seconds, "level": level, "side": side, "rest": rest})
+            out.append(_with_mode({"seconds": seconds, "level": level, "side": side, "rest": rest},
+                                  _set_mode(raw, kind, number)))
     return out
 
 
@@ -136,6 +167,14 @@ def _stored_mode_csv(spec: dict, key: str, count: int) -> str:
     return ",".join("1" for _ in range(count))
 
 
+def _sport_mode_csv(spec: dict) -> str:
+    """Per-set modes when any set names one (unnamed sets are standard); otherwise the stored CSV."""
+    sets = spec["sets"]
+    if any(s.get("mode") for s in sets):
+        return ",".join(str(s.get("mode") or SPORT_MODES["standard"]) for s in sets)
+    return _stored_mode_csv(spec, "sportMode", len(sets))
+
+
 def build_template(name: str, specs: list[dict], *, unit: str, device_type: int, template_id=None) -> dict:
     preset = -1 if unit == "lb" else 1
     actions, total = [], 0.0
@@ -152,7 +191,7 @@ def build_template(name: str, specs: list[dict], *, unit: str, device_type: int,
             "setsAndReps": ",".join(str(s["seconds"] if timed else s["reps"]) for s in sets),
             "breakTime": rests,
             "breakTime2": rests,
-            "sportMode": _stored_mode_csv(spec, "sportMode", len(sets)),
+            "sportMode": _sport_mode_csv(spec),
             "leftRight": ",".join(_side(spec, s, i) for i, s in enumerate(sets)),
             "selectCompletionMethod": _stored_mode_csv(spec, "selectCompletionMethod", len(sets)),
             "completionMethod": ",".join(("2" if timed else "1") for _ in sets),
@@ -177,15 +216,17 @@ def read_template(detail: dict) -> dict:
     for action in actions:
         counts, weights = _csv(action.get("setsAndReps")), _csv(action.get("weights"))
         levels, sides = _csv(action.get("level")), _csv(action.get("leftRight"))
+        modes = _csv(action.get("sportMode"))
         rests = _csv(action.get("breakTime2") or action.get("breakTime"))
         sets = []
         for i, count in enumerate(counts):
             side = _int(sides[i]) if i < len(sides) else 0
-            sets.append({"count": _int(count),
-                         "weight": _float(weights[i]) if i < len(weights) else None,
-                         "level": _int(levels[i]) if i < len(levels) else 0,
-                         "side": side if side in (1, 2) else None,
-                         "rest": _int(rests[i], None) if i < len(rests) else None})
+            sets.append(_with_mode({"count": _int(count),
+                                    "weight": _float(weights[i]) if i < len(weights) else None,
+                                    "level": _int(levels[i]) if i < len(levels) else 0,
+                                    "side": side if side in (1, 2) else None,
+                                    "rest": _int(rests[i], None) if i < len(rests) else None},
+                                   _int(modes[i], None) if i < len(modes) else None))
         exercises.append({"name": action.get("title") or "", "actionLibraryId": action.get("actionLibraryId"),
                           "presetId": action.get("templatePresetId"), "sets": sets,
                           "sportMode": action.get("sportMode"),
@@ -199,7 +240,9 @@ def sets_for_kind(kind: str, stored_sets: list[dict], default_rest: int = 60) ->
     for s in stored_sets:
         rest = s["rest"] if s["rest"] is not None else default_rest
         if kind == "reps":
-            out.append({"reps": s["count"], "weight": s["weight"] or 0.0, "side": s["side"], "rest": rest})
+            mode = s.get("mode")
+            out.append(_with_mode({"reps": s["count"], "weight": s["weight"] or 0.0, "side": s["side"], "rest": rest},
+                                  SPORT_MODE_NAMES.get(mode, mode) if mode is not None else None))
         else:
             out.append({"seconds": s["count"], "level": (s["level"] or None) if kind == "level" else None,
                         "side": s["side"], "rest": rest})
@@ -232,6 +275,9 @@ def verify(body: dict, stored: dict | None) -> list[str]:
         got_levels = [_int(x) for x in got_levels_raw]
         if (got_levels_raw or any(sent_levels)) and sent_levels != got_levels:
             problems.append(f"{label}: levels sent {s['level']} but stored {g.get('level')}")
+        sent_modes, got_modes = [_int(x, 1) for x in _csv(s["sportMode"])], [_int(x, 1) for x in _csv(g.get("sportMode"))]
+        if (got_modes or any(m != 1 for m in sent_modes)) and sent_modes != got_modes:
+            problems.append(f"{label}: modes sent {s['sportMode']} but stored {g.get('sportMode')}")
         if _csv(s["breakTime2"]) != _csv(g.get("breakTime2")):
             problems.append(f"{label}: rest sent {s['breakTime2']} but stored {g.get('breakTime2')}")
         if g.get("templatePresetId") is not None and s["templatePresetId"] != g.get("templatePresetId"):
