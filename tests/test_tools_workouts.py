@@ -450,6 +450,16 @@ class TestRowSkiResistanceLevel(unittest.TestCase):
         workouts.update_workout(app, code, name="Row v2")
         self.assertEqual(store.posts[-1]["actionLibraryList"][0]["level"], "4")
 
+    def test_rowing_level_must_be_on_the_machine_scale(self):
+        for level in (11, 0):
+            store = TemplateStore()
+            app, _ = make_app(self, store.routes())
+            with self.assertRaises(ToolError):
+                workouts.create_workout(app, "Row", [{"name": "aerobic rowing",
+                                                      "sets": [{"seconds": 60, "level": 3}, {"seconds": 60, "level": level}]}])
+            self.assertEqual(store.posts, [])
+        self._create([{"seconds": 60, "level": 1}, {"seconds": 60, "level": 10}])
+
     def test_level_on_a_non_rowing_timed_move_is_not_a_resistance(self):
         from speediance_mcp.library import is_row_ski
         self.assertTrue(is_row_ski({"accessories": "4,8"}))

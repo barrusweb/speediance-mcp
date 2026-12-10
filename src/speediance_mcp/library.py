@@ -44,6 +44,7 @@ def summarize_exercise(raw: dict, names: dict[int, str] | None = None) -> dict:
 # resistance level (verified live 2026-12-10: the machine applies the FIRST set's level to the whole exercise
 # entry, so pieces at different resistances need separate entries).
 ROW_SKI_ACCESSORIES = {7, 8}
+ROW_SKI_LEVELS = (1, 10)   # the machine's rowing/ski resistance scale
 
 
 def is_row_ski(raw: dict) -> bool:

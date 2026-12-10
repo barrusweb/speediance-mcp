@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from ..library import accessory_names, is_row_ski, summarize_exercise, variant_id
+from ..library import ROW_SKI_LEVELS, accessory_names, is_row_ski, summarize_exercise, variant_id
 from ..speediance.client import Rejected
 from ..speediance.writes import build_template, read_template, sets_for_kind, validate_sets, verify
 from ._common import resolve_group
@@ -106,6 +106,12 @@ def _resolve_specs(app, exercises) -> list[dict]:
             sets = validate_sets(item["kind"], exercise.get("sets"), rest_seconds)
         except ValueError as exc:
             raise ToolError(f"{item['name']}: {exc}.") from None
+        if item["kind"] == "level" and is_row_ski(raw_by_id.get(item["groupId"]) or {}):
+            low, high = ROW_SKI_LEVELS
+            bad = [s["level"] for s in sets if not low <= s["level"] <= high]
+            if bad:
+                raise ToolError(f"{item['name']}: resistance level must be {low}-{high} on rowing/ski "
+                                f"(got {', '.join(map(str, bad))}).")
         specs.append({"groupId": item["groupId"], "variantId": vid, "name": item["name"], "kind": item["kind"],
                       "unilateral": item["unilateral"], "sets": sets})
     return specs
@@ -189,8 +195,8 @@ def create_workout(app, name: str, exercises: list[dict]) -> dict:
     """Create a custom workout template. `exercises` is an ordered list of
     {"name": "..." or "group_id": N, "sets": [...], "rest_seconds": 60}. Sets by movement kind:
     reps -> {"reps": 10, "weight": 50}; timed -> {"seconds": 45}; Vita (level) -> {"seconds": 30, "level": 12};
-    rowing/ski -> {"seconds": 240, "level": 6} where level is the resistance level (optional; if given, give it
-    on every set). The machine applies only the FIRST set's level to an exercise entry, so pieces at different
+    rowing/ski -> {"seconds": 240, "level": 6} where level is the resistance level 1-10 (optional; if given,
+    give it on every set). The machine applies only the FIRST set's level to an exercise entry, so pieces at different
     resistances must be separate entries.
     Optional per set: "side" 1=left / 2=right (unilateral moves alternate automatically), "rest", and on
     reps sets "mode": "standard" | "eccentric" | "chains" (Dynamic Weight; omitted = standard. get_workout shows each set's mode: pass it back
