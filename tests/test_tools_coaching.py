@@ -6,7 +6,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from speediance_mcp.tools import coaching
 from tests import fixtures as fx
-from tests.helpers import make_app
+from tests.helpers import local_timezone, make_app
 
 
 def empty_account_routes():
@@ -19,6 +19,7 @@ def empty_account_routes():
 
 class TestSnapshot(unittest.TestCase):
     def test_snapshot(self):
+        local_timezone(self)                      # the walk's time string is UTC; Denver is UTC-6 in August
         app, _ = make_app(self)
         app.memory.remember_fact("No overhead pressing", kind="constraint", severity="hard", category="injury")
         app.memory.mark_exercise(321, "preferred", "Barbell Bent Over Row")
@@ -27,7 +28,7 @@ class TestSnapshot(unittest.TestCase):
         self.assertEqual([h["trainingId"] for h in got["history"]], [5001, 5000, 7002, 7001])
         self.assertEqual(got["otherActivities"],
                          [{"date": "2026-08-20", "title": "Walk", "minutes": 11, "calorie": 30,
-                           "source": "phone health app", "start": "15:19", "end": "15:29"}])
+                           "source": "phone health app", "start": "09:19", "end": "09:29"}])
         self.assertEqual(got["profile"]["age"], 36)
         self.assertEqual(got["memory"]["facts"]["constraints"]["hard"][0]["text"], "No overhead pressing")
         self.assertEqual(got["memory"]["preferredExercises"], [{"groupId": 321, "name": "Barbell Bent Over Row"}])

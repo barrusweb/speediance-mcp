@@ -64,13 +64,21 @@ def session_exercises(app, route: str, payload, training_id) -> dict:
     return parsed
 
 
+def _health_time(record: dict, which: str) -> dt.datetime | None:
+    """A phone-health import's start or end as local time. Its startTime/endTime strings are UTC (unlike
+    machine sessions'), so the epoch-seconds timestamp is used, or the string read as UTC without one."""
+    ts = record.get(f"{which}Timestamp")
+    if isinstance(ts, (int, float)) and ts > 0:
+        return dt.datetime.fromtimestamp(ts)
+    try:
+        utc = dt.datetime.strptime(str(record.get(f"{which}Time")), "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return utc.replace(tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)
+
+
 def _health_window(record: dict) -> tuple[dt.datetime | None, dt.datetime | None]:
-    def parse(value):
-        try:
-            return dt.datetime.strptime(str(value), "%Y-%m-%d %H:%M:%S")
-        except ValueError:
-            return None
-    start, end = parse(record.get("startTime")), parse(record.get("endTime"))
+    start, end = _health_time(record, "start"), _health_time(record, "end")
     seconds = record.get("trainingTime") or 0
     if start and not end and seconds:
         end = start + dt.timedelta(seconds=seconds)
@@ -91,7 +99,7 @@ def merge_health_imports(records: list) -> list[dict]:
 
     The phone's health store often holds the same walk twice, written by two apps (e.g. a walking pad's
     app and the phone or watch), sometimes with one of them split into pieces. Speediance imports every
-    copy. Records whose time windows overlap are merged into one activity spanning them all: minutes is
+    copy. Times are local (the records' own time strings are UTC). Records whose time windows overlap are merged into one activity spanning them all: minutes is
     that span, calories the largest single value (copies, not extra work). The copies' distances
     often disagree; then distanceMiles is left out and distances lists each copy's value. `records`
     says how many imports were merged."""
@@ -128,7 +136,7 @@ def _activity(group: list, start: dt.datetime | None, end: dt.datetime | None) -
         out["date"], out["start"] = start.date().isoformat(), start.strftime("%H:%M")
         out["end"] = end.strftime("%H:%M")
     else:
-        out["date"] = str(group[0].get("startTime") or group[0].get("endTime") or "")[:10]
+        out["date"] = str(group[0].get("startTime") or group[0].get("endTime") or "")[:10]  # no usable time
     miles = [round(m, 2) for m in (_miles(r) for r in group) if m >= 0.01]
     if miles and max(miles) - min(miles) <= 0.1 * max(miles):
         out["distanceMiles"] = max(miles)

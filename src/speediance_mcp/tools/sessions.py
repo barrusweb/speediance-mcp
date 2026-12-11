@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import datetime as dt
+
 from mcp.server.mcpserver.exceptions import ToolError
 
 from ..speediance.api import SessionNotFound
@@ -31,15 +33,19 @@ def get_calendar(app, month: str) -> dict:
     month, first, last = parse_month(month)
     days = [d for d in app.api.calendar(month) if isinstance(d, dict) and d.get("date")]
     by_date = {d.get("date"): d for d in days}
-    history = app.api.history(first, last)
+    # Phone-health imports are filed by their UTC time, so a local evening can sit on the next day:
+    # ask for a day either side and keep what falls in the month in local time.
+    before = (dt.date.fromisoformat(first) - dt.timedelta(days=1)).isoformat()
+    after = (dt.date.fromisoformat(last) + dt.timedelta(days=1)).isoformat()
+    history = app.api.history(before, after)
     for activity in merge_health_imports([r for r in history if is_health_import(r)]):
         date = activity.pop("date")
-        if date:
+        if date and first <= date <= last:
             day = by_date.setdefault(date, {"date": date, "trainingPlanList": []})
             day.setdefault("otherActivities", []).append(activity)
     for record in history:
         date = str(record.get("startTime", ""))[:10]
-        if is_health_import(record):
+        if is_health_import(record) or not first <= date <= last:
             continue
         day = by_date.setdefault(date, {"date": date, "trainingPlanList": []})
         plans = day.setdefault("trainingPlanList", [])

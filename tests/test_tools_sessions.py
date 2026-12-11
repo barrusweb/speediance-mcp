@@ -8,7 +8,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from speediance_mcp.speediance.api import SessionNotFound
 from speediance_mcp.tools import account, sessions
 from tests import fixtures as fx
-from tests.helpers import CREDS, api_error, make_app
+from tests.helpers import CREDS, api_error, local_timezone, make_app
 
 
 class TestCheckConnection(unittest.TestCase):
@@ -35,6 +35,7 @@ class TestCheckConnection(unittest.TestCase):
 
 class TestCalendar(unittest.TestCase):
     def test_merges_completed_sessions_and_keeps_reservations(self):
+        local_timezone(self)                      # the walk's time string is UTC; Denver is UTC-6 in August
         app, _ = make_app(self)
         days = {d["date"]: d for d in sessions.get_calendar(app, "2026-08")["days"]}
         self.assertEqual(days["2026-08-29"]["trainingPlanList"][0]["source"], "history")
@@ -44,8 +45,25 @@ class TestCalendar(unittest.TestCase):
         self.assertEqual(walk_day.get("trainingPlanList", []), [])
         self.assertEqual(walk_day["otherActivities"],
                          [{"title": "Walk", "minutes": 11, "calorie": 30, "source": "phone health app",
-                           "start": "15:19", "end": "15:29"}])
+                           "start": "09:19", "end": "09:29"}])
         self.assertEqual(list(days), sorted(days))
+
+    def test_an_evening_walk_filed_under_the_next_utc_day_stays_in_its_month(self):
+        local_timezone(self)
+        walk = {"trainingId": None, "belongUserHealth": 1, "title": "Walk", "calorie": 20, "trainingTime": 600,
+                "startTime": "2026-09-01 03:00:00", "startTimestamp": 1788231600}   # Aug 31, 21:00 in Denver
+        routes = fx.standard_routes()
+        routes[("GET", fx.HISTORY_PATH)] = fx.history_route(fx.HISTORY + [walk])
+        app, fake = make_app(self, routes)
+        august = {d["date"]: d for d in sessions.get_calendar(app, "2026-08")["days"]}
+        self.assertEqual(august["2026-08-31"]["otherActivities"][0]["start"], "21:00")
+        asked = fake.calls("GET", fx.HISTORY_PATH)[-1].url.params
+        self.assertEqual((asked["startDate"], asked["endDate"]), ("2026-07-31", "2026-09-01"))
+        self.assertTrue(all("2026-08-01" <= d <= "2026-08-31" for d in august))
+        routes[("GET", "/api/app/v5/trainingCalendar/monthNew")] = []
+        app, _ = make_app(self, routes)
+        september = sessions.get_calendar(app, "2026-09")["days"]
+        self.assertFalse(any(d.get("otherActivities") for d in september))
 
     def test_days_without_a_date_are_skipped(self):
         routes = fx.standard_routes()

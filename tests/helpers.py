@@ -3,13 +3,31 @@
 from __future__ import annotations
 
 import httpx2
+import os
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 from speediance_mcp.config import Credentials
 
 CREDS = Credentials(email="athlete@example.com", token="tok-1", user_id="1001", unit="lb")
+
+
+def local_timezone(test, name: str = "America/Denver") -> None:
+    """Run `test` with the process's local time zone set to `name` (restored afterwards), so tests about
+    local times don't depend on the machine's zone."""
+    old = os.environ.get("TZ")
+    os.environ["TZ"] = name
+    time.tzset()
+
+    def restore():
+        if old is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = old
+        time.tzset()
+    test.addCleanup(restore)
 
 
 def api_error(code: int, message: str, status: int = 200) -> httpx2.Response:
