@@ -17,6 +17,8 @@ HISTORY_TTL = 600.0
 LIBRARY_TTL = 24 * 3600.0
 LIBRARY_BATCH = 50
 STATS_PAGE = 50
+BODY_PAGE = 50
+BODY_MAX_PAGES = 40
 
 
 class SessionNotFound(SpeedianceError):
@@ -216,6 +218,18 @@ class SpeedianceAPI:
                 raw.setdefault("tabName", tab_of.get(raw.get("id"), ""))
                 items.append(raw)
         return items
+
+    # --- smart scale -----------------------------------------------------------
+    def body_measurements(self) -> list[dict]:
+        """Every Speediance Smart Scale reading on the account, newest first (the app's own history list)."""
+        out: list[dict] = []
+        for page in range(1, BODY_MAX_PAGES + 1):
+            rows = self.client.get("/api/mobile/bodyFatMeasurement/page",
+                                   params={"pageNo": page, "pageSize": BODY_PAGE}) or []
+            out.extend(r for r in rows if isinstance(r, dict))
+            if len(rows) < BODY_PAGE:
+                break
+        return out
 
     # --- programs --------------------------------------------------------------
     def programs(self) -> list[dict]:

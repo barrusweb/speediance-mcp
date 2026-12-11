@@ -306,6 +306,7 @@ data dir; `create_workout` and `update_workout` flag any avoided exercise they w
 | `get_athlete_snapshot` | Profile, coaching memory and recent sessions in one call |
 | `get_strength_profile` | Estimated 1RM per recently trained movement |
 | `get_muscle_balance` | Which muscles the recent work loaded, push:pull and upper:lower, and what's been missed |
+| `get_body_composition` | Speediance Smart Scale history: weight, body fat, lean and muscle mass, visceral fat, girths, and how old the last weigh-in is |
 | `compare_sessions` | A session versus the previous one, per movement |
 | `suggest_load` | A working weight for a rep target, with its reasoning |
 | `list_exercises` | Search the exercise library (body part, equipment, what you own) |
@@ -331,11 +332,12 @@ data dir; `create_workout` and `update_workout` flag any avoided exercise they w
 | `get_off_machine_log` | Off-machine workouts logged between two dates |
 | `delete_off_machine_day` | Remove one day from the off-machine log (never touches Speediance) |
 
-19 of these use GM Manager's tool names and, for most, its parameter names (`template_id`, `groupId`,
+20 of these use GM Manager's tool names and, for most, its parameter names (`template_id`, `groupId`,
 `add`...), so prompts written for GM Manager keep working: `check_connection`, `get_calendar`,
 `get_session_detail`, `get_exercise_history`, `get_athlete_snapshot`, `get_strength_profile`, `list_exercises`,
 `mark_exercise`, `list_my_workouts`, `get_workout`, `create_workout`, `update_workout`, `delete_workout`,
-`schedule_workout`, `suggest_load`, `get_preferences`, `set_preferences`, `remember_fact` and `forget_fact`.
+`schedule_workout`, `suggest_load`, `get_body_composition`, `get_preferences`, `set_preferences`, `remember_fact`
+and `forget_fact`.
 The other 13 are new: `get_heart_rate`, `get_training_stats`, `compare_sessions`, `get_exercise`,
 `list_accessories`, `unschedule_workout`, `browse_programs`, `list_facts`, `import_facts`,
 `get_muscle_balance`, `log_off_machine_workout`, `get_off_machine_log` and `delete_off_machine_day`.

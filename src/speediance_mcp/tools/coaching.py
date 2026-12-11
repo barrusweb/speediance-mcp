@@ -5,6 +5,7 @@ import datetime as dt
 from mcp.server.mcpserver.exceptions import ToolError
 
 from ..speediance import offmachine as offmachine_adapt
+from . import body
 from ..speediance.muscles import attribute, muscle_index, ratios, untrained
 from ..speediance.parsing import epley, round_half
 from ._common import (
@@ -61,7 +62,8 @@ def _best_set(exercise: dict) -> dict | None:
 
 
 def get_athlete_snapshot(app, days: int = 14) -> dict:
-    """Everything needed before planning: profile (bodyweight, age, watch), the coaching memory
+    """Everything needed before planning: profile (bodyweight, age, watch; lastWeighIn says when the
+    bodyweight was measured and whether it is stale), the coaching memory
     (active facts grouped as constraints{hard, soft} / preferences / goals / observations / conflicts,
     preferences, ★preferred / ⊘avoided exercises, owned equipment) and recent sessions, plus
     otherActivities imported from the phone health app (off-machine work — include it in load).
@@ -80,6 +82,8 @@ def get_athlete_snapshot(app, days: int = 14) -> dict:
         "profile": {
             "sex": profile.get("sex"),
             "bodyweight": profile.get("weight"),  # as Speediance stores it; userinfo.weightUnit is unreliable
+            # the scale reading that weight came from: when, and whether it is too old to call current
+            "lastWeighIn": body.latest_weigh_in(app),
             "height": profile.get("height"),
             "age": _age(profile.get("birthday"), app.api.today()),
             "watchPaired": bool(profile.get("isWatch")),

@@ -14,6 +14,7 @@ TEMPLATE_DETAIL_PATH = "/api/app/v3/customTrainingTemplate/detailByCode"
 SAVE_TEMPLATE_PATH = "/api/app/v2/customTrainingTemplate"
 DELETE_TEMPLATE_PATH = "/api/app/customTrainingTemplate"
 RESERVE_PATH = "/api/app/templateReservation"
+BODY_PATH = "/api/mobile/bodyFatMeasurement/page"
 DETAIL = "/api/app/trainingInfo/"
 
 PROFILE = {"appUserId": 1001, "email": "athlete@example.com", "sex": 1, "weight": 80.0,
@@ -226,6 +227,26 @@ def stats_route(by_group):
     return handler
 
 
+# Two Smart Scale readings, newest first as the app lists them. createTime is UTC.
+BODY_READINGS = [
+    {"id": 2, "measId": 900000000000002, "weight": 201.3, "bmi": 27.6, "bodyFatRate": 24.1, "fatMass": 48.5,
+     "weightWithOutFat": 152.8, "muscleMass": 145.0, "skeletalMuscle": 88.0, "skeletalMuscleRate": 43.7,
+     "visceralFatIndex": 9.0, "subcutaneousFat": 18.0, "bodyWater": 55.0, "boneMass": 8.8, "proteinRate": 16.0,
+     "bmr": 1750, "ffmi": 19.5, "bodyAge": 38, "bodyScore": 74, "whr": 0.88, "waist": "36.0", "hip": "39.5",
+     "chest": "", "macAddress": "F8:8F:C8:00:00:00", "createTimestamp": 1786644000,
+     "createTime": "2026-08-13 18:00:00"},
+    {"id": 1, "measId": 900000000000001, "weight": 203.5, "bodyFatRate": 26.4, "skeletalMuscle": 86.2,
+     "createTimestamp": 1785434400, "createTime": "2026-07-30 18:00:00"},
+]
+
+
+def body_route(rows):
+    def route(request):
+        page, size = int(request.url.params["pageNo"]), int(request.url.params["pageSize"])
+        return rows[(page - 1) * size: page * size]
+    return route
+
+
 def standard_routes() -> dict:
     routes = {
         ("GET", "/api/app/userinfo/info"): PROFILE,
@@ -257,6 +278,7 @@ def standard_routes() -> dict:
         ("GET", TEMPLATE_DETAIL_PATH):
             lambda req: TEMPLATE_9001 if req.url.params.get("code") == "a" * 24 else None,
         ("POST", RESERVE_PATH): True,
+        ("GET", BODY_PATH): body_route(BODY_READINGS),
         ("GET", "/api/mobile/exclusivePlan/page"): PROGRAMS,
         ("GET", "/api/app/exclusivePlan/77"): PROGRAM_77,
     }
