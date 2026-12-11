@@ -7,7 +7,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from ..speediance import offmachine as offmachine_adapt
 from ..speediance.muscles import attribute, muscle_index, ratios, untrained
 from ..speediance.parsing import epley, round_half
-from ._common import is_health_import, other_activity, record_summary, resolve_group, session_exercises
+from ._common import (
+    TEMPLATE_DELETED_NOTE, is_health_import, is_template_deleted, other_activity, record_summary, resolve_group,
+    session_exercises,
+)
 
 MAX_SESSIONS_SCANNED = 10
 
@@ -32,9 +35,24 @@ def _recent(app, days: int) -> list[dict]:
     return _window(app, days)[0]
 
 
-def _exercises(app, record: dict) -> list[dict]:
-    route, payload = app.api.session_payload(record)
-    return session_exercises(app, route, payload, record["trainingId"])["exercises"]
+def _exercises(app, record: dict, unreadable: list | None = None) -> list[dict]:
+    """A session's parsed exercises; [] for one whose template was deleted (noted in `unreadable`)."""
+    try:
+        route, payload = app.api.session_payload(record)
+        return session_exercises(app, route, payload, record["trainingId"])["exercises"]
+    except Exception as exc:
+        if not is_template_deleted(exc):
+            raise
+        if unreadable is not None:
+            unreadable.append(record_summary(record))
+        return []
+
+
+def _unreadable_note(out: dict, unreadable: list) -> dict:
+    if unreadable:
+        out["unreadableSessions"] = unreadable
+        out["unreadableNote"] = "Skipped: " + TEMPLATE_DELETED_NOTE
+    return out
 
 
 def _best_set(exercise: dict) -> dict | None:
@@ -84,11 +102,18 @@ def get_athlete_snapshot(app, days: int = 14) -> dict:
 def get_strength_profile(app, limit: int = 15, days: int = 90) -> dict:
     """Per movement trained recently: estimated 1RM (Epley) from its best set, that set, and how the
     top weight moved across the window. Scans up to the 10 most recent weighted sessions."""
-    rows = [r for r in _recent(app, max(1, int(days))) if (r.get("totalCapacity") or 0) > 0][:MAX_SESSIONS_SCANNED]
+    weighted = [r for r in _recent(app, max(1, int(days))) if (r.get("totalCapacity") or 0) > 0]
     movements: dict = {}
-    for record in rows:  # newest first
+    rows, unreadable = [], []
+    for record in weighted:  # newest first; deleted-template sessions don't use up the scan budget
+        if len(rows) >= MAX_SESSIONS_SCANNED:
+            break
+        exercises = _exercises(app, record, unreadable)
+        if not exercises and unreadable and unreadable[-1]["trainingId"] == record.get("trainingId"):
+            continue
+        rows.append(record)
         date = str(record.get("startTime", ""))[:10]
-        for exercise in _exercises(app, record):
+        for exercise in exercises:
             best = _best_set(exercise) if exercise["kind"] == "reps" else None
             if not best:
                 continue
@@ -113,12 +138,12 @@ def get_strength_profile(app, limit: int = 15, days: int = 90) -> dict:
            "method": "Estimated 1RM uses the Epley formula, weight x (1 + reps/30), on each movement's best set."}
     if not ranked:
         out["note"] = "No weighted strength sessions in this window."
-    return out
+    return _unreadable_note(out, unreadable)
 
 
-def _movements(app, record: dict) -> dict:
+def _movements(app, record: dict, unreadable: list | None = None) -> dict:
     out = {}
-    for exercise in _exercises(app, record):
+    for exercise in _exercises(app, record, unreadable):
         out[exercise["groupId"] or exercise["name"]] = {
             "name": exercise["name"], "topWeight": exercise["topWeight"],
             "reps": sum(r or 0 for r in exercise["reps"]), "volume": exercise["volume"],
@@ -133,19 +158,20 @@ def _delta(current, previous):
 def compare_sessions(app, training_id: int, previous_training_id: int = 0) -> dict:
     """Compare a session with an earlier one, per movement: top weight, total reps and volume deltas.
     previous_training_id=0 picks the most recent earlier session that shares a movement."""
+    unreadable: list = []
     current = app.api.find_session(training_id)
-    current_moves = _movements(app, current)
+    current_moves = _movements(app, current, unreadable)
     previous, previous_moves = None, {}
     if previous_training_id:
         previous = app.api.find_session(previous_training_id)
-        previous_moves = _movements(app, previous)
+        previous_moves = _movements(app, previous, unreadable)
     else:
         earlier = sorted((r for r in app.api.history_index().values()
                           if not is_health_import(r)
                           and str(r.get("startTime", "")) < str(current.get("startTime", ""))),
                          key=lambda r: str(r.get("startTime", "")), reverse=True)[:MAX_SESSIONS_SCANNED]
         for record in earlier:
-            moves = _movements(app, record)
+            moves = _movements(app, record, unreadable)
             if set(moves) & set(current_moves):
                 previous, previous_moves = record, moves
                 break
@@ -162,10 +188,10 @@ def compare_sessions(app, training_id: int, previous_training_id: int = 0) -> di
            "movements": rows}
     if previous is None:
         out["note"] = "No earlier session shares a movement with this one."
-    return out
+    return _unreadable_note(out, unreadable)
 
 
-def _latest_top_set(app, group_id: int) -> dict | None:
+def _latest_top_set(app, group_id: int, unreadable: list | None = None) -> dict | None:
     """The most recent real top set for a movement, read from session detail.
 
     The stat rows are used only to bound the search: each one is a WEEK (dayStr is always
@@ -190,7 +216,7 @@ def _latest_top_set(app, group_id: int) -> dict | None:
         in_week = [r for r in index.values()
                    if start.isoformat() <= str(r.get("startTime", ""))[:10] <= end.isoformat()]
         for record in sorted(in_week, key=lambda r: str(r.get("startTime", "")), reverse=True):
-            for exercise in _exercises(app, record):
+            for exercise in _exercises(app, record, unreadable):
                 best = _best_set(exercise) if exercise["groupId"] == group_id else None
                 if best:
                     return {"date": str(record.get("startTime", ""))[:10],
@@ -215,7 +241,10 @@ def suggest_load(app, reps: int, exercise: str = "", groupId: int = 0, rir: int 
         out["warning"] = "This movement is marked ⊘ avoided."
     if item["kind"] != "reps":
         return {**out, "suggestedWeight": None, "note": "This movement is timed or level-based, so there's no weight to suggest."}
-    basis = _latest_top_set(app, gid)
+    unreadable: list = []
+    basis = _latest_top_set(app, gid, unreadable)
+    if unreadable:
+        out["unreadableSessions"] = len(unreadable)
     if basis:
         estimate = epley(basis["weight"], basis["reps"])
         target = round_half(estimate / (1 + (int(reps) + int(rir)) / 30.0))
@@ -247,8 +276,9 @@ def get_muscle_balance(app, days: int = 30) -> dict:
     records = _recent(app, days)[:MAX_BALANCE_SESSIONS]
     index = muscle_index(app.api.library())
     exercises: list[dict] = []
+    unreadable: list = []
     for record in records:
-        exercises.extend(_exercises(app, record))
+        exercises.extend(_exercises(app, record, unreadable))
     # Off-machine sets are adapted into the same parsed shape, so they go through the same
     # attribution pass: a hotel dumbbell press loads chest exactly like a machine set.
     # Speediance holds no exercise detail for those days, so our own log is the only source.
@@ -261,7 +291,7 @@ def get_muscle_balance(app, days: int = 30) -> dict:
     spread = attribute(exercises, index)
     by_muscle = spread["byMuscle"]
     ranked = sorted(by_muscle.items(), key=lambda kv: kv[1], reverse=True)
-    return {
+    return _unreadable_note({
         "windowDays": days,
         "sessions": len(records),
         # Counted separately from machine sessions: real training, but not sessions the
@@ -277,4 +307,4 @@ def get_muscle_balance(app, days: int = 30) -> dict:
         "notTrained": untrained(by_muscle, index),
         "unweightedExercises": spread["unweightedExercises"],
         "exercisesNotInLibrary": spread["exercisesNotInLibrary"],
-    }
+    }, unreadable)

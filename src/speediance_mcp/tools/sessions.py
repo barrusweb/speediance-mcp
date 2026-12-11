@@ -9,7 +9,10 @@ from ..speediance.parsing import (
     rowing_telemetry, session_uuid,
 )
 from ..speediance.routes import FREE_ROUTE, MANUAL_TYPE
-from ._common import is_health_import, other_activity, parse_date, parse_month, session_exercises
+from ._common import (
+    TEMPLATE_DELETED_NOTE, is_health_import, is_template_deleted, other_activity, parse_date, parse_month,
+    session_exercises,
+)
 
 ROWING_GAP_NOTE = ("No per-interval detail for this session: it has no rowing telemetry and isn't a "
                    "guided cardio session, so only the totals above are available.")
@@ -86,12 +89,22 @@ def get_session_detail(app, training_id: int, type: int = 0) -> dict:
                        "record what they did with log_off_machine_workout — that is what makes it count "
                        "towards volume and personal bests.")
         return out
-    route, payload = app.api.session_payload(record)
-    parsed = session_exercises(app, route, payload, record["trainingId"])
-    if route == FREE_ROUTE and isinstance(payload, dict):
-        summary = payload
-    else:
-        summary = app.api.session_summary(route, record["trainingId"])
+    try:
+        route, payload = app.api.session_payload(record)
+        parsed = session_exercises(app, route, payload, record["trainingId"])
+        if route == FREE_ROUTE and isinstance(payload, dict):
+            summary = payload
+        else:
+            summary = app.api.session_summary(route, record["trainingId"])
+    except Exception as exc:
+        if not is_template_deleted(exc):
+            raise
+        return {"trainingId": int(record["trainingId"]), "title": record.get("title"),
+                "date": str(record.get("startTime", ""))[:10], "resolvedType": True,
+                "sessionType": record.get("type"), "displayUnit": app.api.unit,
+                "detailAvailable": False, "exercises": [], "warnings": [],
+                "durationSec": int(record.get("trainingTime") or 0), "calories": record.get("calorie"),
+                "volume": record.get("totalCapacity"), "note": TEMPLATE_DELETED_NOTE}
     out = {"trainingId": int(record["trainingId"]), "title": record.get("title"),
            "date": str(record.get("startTime", ""))[:10], "detailType": route, "resolvedType": True,
            "sessionType": record.get("type"), "displayUnit": app.api.unit,

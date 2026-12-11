@@ -113,3 +113,43 @@ class TestEmptyAccount(unittest.TestCase):
         self.assertIn("No history", got["note"])
         app.memory.set_preferences(load_anchors={"321": 40})
         self.assertEqual(coaching.suggest_load(app, reps=8, groupId=321)["suggestedWeight"], 40.0)
+
+
+def deleted_template_routes(code=100041, message="Template has been deleted"):
+    """The newest session (5001) was trained from a template that has since been deleted."""
+    from tests.helpers import api_error
+    routes = fx.standard_routes()
+    routes[("GET", fx.DETAIL + "cttTrainingInfoDetail/5001")] = api_error(code, message)
+    routes[("GET", fx.DETAIL + "cttTrainingInfo/5001")] = api_error(code, message)
+    return routes
+
+
+class TestDeletedTemplateSessions(unittest.TestCase):
+    """Speediance code 100041 is permanent for a session: aggregates skip it and say so."""
+
+    def test_strength_profile_skips_and_reports_it(self):
+        app, _ = make_app(self, deleted_template_routes())
+        got = coaching.get_strength_profile(app)
+        self.assertEqual([s["trainingId"] for s in got["unreadableSessions"]], [5001])
+        self.assertIn("deleted", got["unreadableNote"])
+        row = next(m for m in got["movements"] if m["groupId"] == 321)
+        self.assertNotEqual(row["bestSet"]["date"], "2026-08-29")       # 5001's set is unreadable
+
+    def test_suggest_load_falls_back_to_the_readable_session(self):
+        app, _ = make_app(self, deleted_template_routes())
+        got = coaching.suggest_load(app, reps=8, exercise="bent over row")
+        self.assertEqual(got["unreadableSessions"], 1)
+        self.assertEqual(got["basis"]["trainingId"], 5000)
+
+    def test_compare_and_balance_degrade_instead_of_failing(self):
+        app, _ = make_app(self, deleted_template_routes())
+        got = coaching.compare_sessions(app, 5001)
+        self.assertEqual(got["movements"], [])
+        self.assertEqual(got["unreadableSessions"][0]["trainingId"], 5001)
+        self.assertEqual(coaching.get_muscle_balance(app)["unreadableSessions"][0]["trainingId"], 5001)
+
+    def test_other_rejections_still_raise(self):
+        from speediance_mcp.speediance.client import Rejected
+        app, _ = make_app(self, deleted_template_routes(code=100099, message="Something else"))
+        with self.assertRaises(Rejected):
+            coaching.get_strength_profile(app)

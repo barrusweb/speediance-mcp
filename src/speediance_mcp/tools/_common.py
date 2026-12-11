@@ -6,6 +6,7 @@ import datetime as dt
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from ..speediance.client import Rejected
 from ..library import accessory_names, resolve_exercise, summarize_exercise
 from ..speediance.parsing import is_cardio, normalize_session, parse_list_exercises
 from ..speediance.routes import FREE_ROUTE
@@ -35,6 +36,17 @@ def parse_month(value) -> tuple[str, str, str]:
 def is_health_import(record: dict) -> bool:
     """Walks and rides synced from a phone health app — not machine sessions."""
     return not record.get("trainingId") or bool(record.get("belongUserHealth"))
+
+
+TEMPLATE_DELETED = "100041"
+TEMPLATE_DELETED_NOTE = ("The template this session was trained from has since been deleted, and Speediance no "
+                         "longer serves its per-exercise detail. The history totals still stand.")
+
+
+def is_template_deleted(exc: BaseException) -> bool:
+    """Speediance's code 100041: a session whose template was deleted can't be read any more. It's
+    permanent for that session, so aggregate tools skip it instead of failing as a whole."""
+    return isinstance(exc, Rejected) and str(exc.code) == TEMPLATE_DELETED
 
 
 def session_exercises(app, route: str, payload, training_id) -> dict:

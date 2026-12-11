@@ -183,3 +183,14 @@ class TestHeartRateAndStats(unittest.TestCase):
         with self.assertRaises(ToolError) as cm:
             sessions.get_calendar(app, "2026-08")
         self.assertIn("speediance-mcp login", str(cm.exception))
+
+
+class TestDeletedTemplateSession(unittest.TestCase):
+    def test_detail_returns_the_totals_and_says_why(self):
+        from tests.test_tools_coaching import deleted_template_routes
+        from speediance_mcp.tools import sessions
+        app, _ = make_app(self, deleted_template_routes())
+        got = sessions.get_session_detail(app, 5001)
+        self.assertEqual((got["trainingId"], got["detailAvailable"], got["exercises"]), (5001, False, []))
+        self.assertEqual(got["calories"], 341)
+        self.assertIn("deleted", got["note"])
