@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from .. import localtime
 from ..speediance.client import SpeedianceError
 
 STALE_DAYS = 14
@@ -35,12 +36,11 @@ def _number(value):
 def measured_at(raw: dict) -> dt.datetime | None:
     ts = raw.get("createTimestamp")
     if isinstance(ts, (int, float)) and ts > 0:
-        return dt.datetime.fromtimestamp(ts)
+        return localtime.from_timestamp(ts)
     text = raw.get("createTime")
     if text:      # UTC on the wire
         try:
-            utc = dt.datetime.strptime(text, "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc)
-            return utc.astimezone().replace(tzinfo=None)
+            return localtime.from_utc(dt.datetime.strptime(text, "%Y-%m-%d %H:%M:%S"))
         except ValueError:
             return None
     return None

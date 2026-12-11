@@ -3,13 +3,14 @@ from __future__ import annotations
 import datetime as dt
 import unittest
 
+from speediance_mcp import localtime
 from speediance_mcp.tools import body, coaching
 from tests import fixtures as fx
-from tests.helpers import api_error, make_app
+from tests.helpers import api_error, local_timezone, make_app
 
 
 def local(ts):
-    return dt.datetime.fromtimestamp(ts)
+    return localtime.from_timestamp(ts)       # the same zone the code under test uses
 
 
 class TestScaleReadings(unittest.TestCase):
@@ -45,6 +46,9 @@ class TestScaleReadings(unittest.TestCase):
 
 
 class TestWeights(unittest.TestCase):
+    def setUp(self):
+        local_timezone(self)                      # entry times are UTC; their local day depends on the zone
+
     def test_entries_from_every_source_cleaned(self):
         app, _ = make_app(self)
         got = body.weight_entries(app)

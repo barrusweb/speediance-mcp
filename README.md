@@ -457,7 +457,8 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s tests -t . -v
 ```
 
-Tests are offline and use synthetic data only. Maintainers can run this manual check against a real account
+Tests are offline and use synthetic data only. On Windows, also `pip install tzdata` (some tests pin a time
+zone and Windows has no tz database). Maintainers can run this manual check against a real account
 before a release:
 
 - sign in and run `get_athlete_snapshot`;

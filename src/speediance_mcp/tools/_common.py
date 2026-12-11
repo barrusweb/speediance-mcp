@@ -6,6 +6,7 @@ import datetime as dt
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from .. import localtime
 from ..speediance.client import Rejected
 from ..library import accessory_names, resolve_exercise, summarize_exercise
 from ..speediance.parsing import is_cardio, normalize_session, parse_list_exercises
@@ -69,12 +70,12 @@ def _health_time(record: dict, which: str) -> dt.datetime | None:
     machine sessions'), so the epoch-seconds timestamp is used, or the string read as UTC without one."""
     ts = record.get(f"{which}Timestamp")
     if isinstance(ts, (int, float)) and ts > 0:
-        return dt.datetime.fromtimestamp(ts)
+        return localtime.from_timestamp(ts)
     try:
         utc = dt.datetime.strptime(str(record.get(f"{which}Time")), "%Y-%m-%d %H:%M:%S")
     except ValueError:
         return None
-    return utc.replace(tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)
+    return localtime.from_utc(utc)
 
 
 def _health_window(record: dict) -> tuple[dt.datetime | None, dt.datetime | None]:
