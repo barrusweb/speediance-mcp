@@ -15,6 +15,9 @@ SAVE_TEMPLATE_PATH = "/api/app/v2/customTrainingTemplate"
 DELETE_TEMPLATE_PATH = "/api/app/customTrainingTemplate"
 RESERVE_PATH = "/api/app/templateReservation"
 BODY_PATH = "/api/mobile/bodyFatMeasurement/page"
+WEIGHTS_PATH = "/api/app/userBody/weightGroupByDate/list"
+MONITOR_PATH = "/api/mobile/userHealth/monitor/index"
+LOAD_PATH = "/api/mobile/userHealth/trainingLoad/dateRange"
 DETAIL = "/api/app/trainingInfo/"
 
 PROFILE = {"appUserId": 1001, "email": "athlete@example.com", "sex": 1, "weight": 80.0,
@@ -247,6 +250,59 @@ def body_route(rows):
     return route
 
 
+def _weight(ts, weight, source_type):
+    return {"weight": weight, "sourceType": source_type, "createTimestamp": ts,
+            "dataCreateTime": dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")}
+
+
+# The app's weight history, grouped per day, newest first: a profile re-save, a health-app import stored
+# twice, the two scale readings, and a typo.
+WEIGHT_GROUPS = [
+    {"dateStr": "2026-08-26", "weights": [_weight(1787745600, 216.0, 3)]},                 # re-save of 216.0
+    {"dateStr": "2026-08-20", "weights": [_weight(1787227200, 216.0, 6), _weight(1787245200, 216.0, 6)]},
+    {"dateStr": "2026-08-16", "weights": [_weight(1786896000, 201.3, 3)]},                 # re-save of the scale's 201.3
+    {"dateStr": "2026-08-13", "weights": [_weight(1786644000, 201.3, 1)]},
+    {"dateStr": "2026-07-30", "weights": [_weight(1785434400, 203.5, 1), _weight(1785434500, 140.0, 3)]},
+]
+
+
+def weights_route(groups):
+    def route(request):
+        page, size = int(request.url.params["pageNo"]), int(request.url.params["pageSize"])
+        return groups[(page - 1) * size: page * size]
+    return route
+
+
+def _monitor_point(day, hour, val):
+    ts = int(dt.datetime.combine(day, dt.time(hour)).timestamp())
+    return {"date": "utc string", "createTimestamp": ts, "val": val}
+
+
+MONITOR = {
+    "restingHeartRate": {"type": 58, "extData": '{"hasBasicData":false,"missingDays":4}',
+                         "trendList": [_monitor_point(TODAY - dt.timedelta(days=i), 6, v)
+                                       for i, v in enumerate([68.0, 61.0, 62.0, 60.0, 61.0, 62.0, 60.0])]},
+    "respiratoryRate": {"type": 61, "trendList": [_monitor_point(TODAY, 6, 14.4), _monitor_point(TODAY - dt.timedelta(days=1), 6, 14.8)]},
+    "skinTemperature": {"type": 64, "trendList": [_monitor_point(TODAY, 6, 41.79)]},
+    "stress": {"type": 62, "trendList": []},
+    "bloodOxygen": {"type": 60, "extData": '{"upperBound":1.0,"lowerBound":0.9,"hasBasicData":false,"missingDays":0}'},
+}
+
+
+def load_route(request):
+    start = dt.date.fromisoformat(request.url.params["startDate"])
+    end = dt.date.fromisoformat(request.url.params["endDate"])
+    rows, day = [], start
+    while day <= end:
+        load = {TODAY: 160, TODAY - dt.timedelta(days=2): 60, TODAY - dt.timedelta(days=9): 40}.get(day, 0)
+        no_range = day == TODAY - dt.timedelta(days=2)          # the app sometimes gives no range (0-0)
+        rows.append({"dateStr": day.isoformat(), "trainingLoadValue": load, "trainingLoadUnit": "TRIMP",
+                     "trainingCount": 1 if load else 0, "recommendMin": 0 if no_range else 10,
+                     "recommendMax": 0 if no_range else 120})
+        day += dt.timedelta(days=1)
+    return rows
+
+
 def standard_routes() -> dict:
     routes = {
         ("GET", "/api/app/userinfo/info"): PROFILE,
@@ -279,6 +335,9 @@ def standard_routes() -> dict:
             lambda req: TEMPLATE_9001 if req.url.params.get("code") == "a" * 24 else None,
         ("POST", RESERVE_PATH): True,
         ("GET", BODY_PATH): body_route(BODY_READINGS),
+        ("GET", WEIGHTS_PATH): weights_route(WEIGHT_GROUPS),
+        ("GET", MONITOR_PATH): MONITOR,
+        ("GET", LOAD_PATH): load_route,
         ("GET", "/api/mobile/exclusivePlan/page"): PROGRAMS,
         ("GET", "/api/app/exclusivePlan/77"): PROGRAM_77,
     }

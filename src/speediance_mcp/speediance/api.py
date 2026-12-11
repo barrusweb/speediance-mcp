@@ -19,6 +19,7 @@ LIBRARY_BATCH = 50
 STATS_PAGE = 50
 BODY_PAGE = 50
 BODY_MAX_PAGES = 40
+LOAD_CHUNK_DAYS = 90
 
 
 class SessionNotFound(SpeedianceError):
@@ -229,6 +230,38 @@ class SpeedianceAPI:
             out.extend(r for r in rows if isinstance(r, dict))
             if len(rows) < BODY_PAGE:
                 break
+        return out
+
+    def weight_entries(self) -> list[dict]:
+        """Every bodyweight entry on the account, from any source (scale, typed in the app, health-app
+        imports), as the app's weight history lists them: groups per day, newest first, flattened."""
+        out: list[dict] = []
+        for page in range(1, BODY_MAX_PAGES + 1):
+            groups = self.client.get("/api/app/userBody/weightGroupByDate/list",
+                                     params={"pageNo": page, "pageSize": BODY_PAGE}) or []
+            for group in groups:
+                out.extend(w for w in (group.get("weights") or []) if isinstance(w, dict))
+            if len(groups) < BODY_PAGE:
+                break
+        return out
+
+    # --- recovery ----------------------------------------------------------------
+    def health_monitor(self) -> dict:
+        """The app's health monitor: about the last 7 daily values of resting HR, respiratory rate, skin
+        temperature, stress and blood oxygen, from the wearable Speediance imports."""
+        return self.client.get("/api/mobile/userHealth/monitor/index") or {}
+
+    def training_load(self, start: dt.date, end: dt.date) -> list[dict]:
+        """Daily training load (TRIMP) with the app's recommended range, start..end inclusive. The server
+        refuses long ranges, so this asks in chunks."""
+        out: list[dict] = []
+        day = start
+        while day <= end:
+            stop = min(end, day + dt.timedelta(days=LOAD_CHUNK_DAYS - 1))
+            rows = self.client.get("/api/mobile/userHealth/trainingLoad/dateRange",
+                                   params={"startDate": day.isoformat(), "endDate": stop.isoformat()}) or []
+            out.extend(r for r in rows if isinstance(r, dict))
+            day = stop + dt.timedelta(days=1)
         return out
 
     # --- programs --------------------------------------------------------------

@@ -6,13 +6,30 @@ Pulled from the Speediance Android app (package `com.speediance.speediance_mobil
 
 This is only a list of names. It says nothing about HTTP methods, parameters or response shapes, and
 some entries are fragments or route names rather than endpoints. Try a path read-only before relying on it.
-Paths marked `*` are ones this server already calls.
+Paths marked `*` are ones this server already calls (marked when the list was made; see the notes below
+for the ones added since).
 
 ## Notes on paths tried
 
 - `GET /mobile/bodyFatMeasurement/page?pageNo=&pageSize=`: Smart Scale readings, newest first. `createTime`
   is UTC; `createTimestamp` is epoch seconds. Used by `get_body_composition`.
 - `GET /app/userBody/current`: the profile's body values (weight, BMI, body fat, skeletal muscle).
+- `GET /app/userBody/weightGroupByDate/list?pageNo&pageSize`: every bodyweight entry, grouped per day.
+  `sourceType` 1 = scale, 3 = typed in the app (a profile save re-posts the stored weight), 6 = health-app
+  import. Used by `get_body_composition`.
+- `GET /mobile/userHealth/monitor/index`: about 7 daily values each of resting HR, respiratory rate, skin
+  temperature, stress and blood oxygen. `trendList[].date` is UTC. Used by `get_recovery`.
+- `GET /mobile/userHealth/trainingLoad/dateRange?startDate&endDate`: daily TRIMP with `recommendMin`/`Max`
+  (0-0 = no recommendation). 180 days per request work, 400 fail. Used by `get_recovery`.
+- `GET /app/strengthAssessmentReport/page?pageNo&pageSize`: strength assessments (ids, day, body parts).
+- `GET /app/userDataStat/trainingPartFatigueInfo`: the app's fatigue per body part (`trainingPartId2`).
+- `GET /mobile/userHealth/newIndex/healthScore`, `GET /mobile/userHealth/dataSource/list` (which apps feed
+  health data, e.g. Fitbit), `GET /app/userInjuryMuscleLimit/list`: read fine.
+- Answer code 12 (method not supported) to GET, so likely POST: `/app/trainingInfo/rpe`,
+  `/app/userDietRecord/list`, `/mobile/userHealth/nutrition/target/query`,
+  `/app/customTrainingTemplate/getNextGroupParam`, `/app/strengthAssessmentReport/query1rmList`.
+- Code 10 (parameters unknown): `/mobile/userHealth/sleep`, `recovery/detailByDate`,
+  `physicalCondition/listDailyDateRange`, `baseline/latestRollingValue`, `calendar/scores`.
 - `/mobile/bodyFatMeasurement/dateType/latest`, `/mobile/bodyFatMeasurement/dates` and `/app/userBody/page`
   answer code 10 (parameter error) without parameters; their parameters are unknown.
 

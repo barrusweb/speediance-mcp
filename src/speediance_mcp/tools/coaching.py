@@ -5,7 +5,7 @@ import datetime as dt
 from mcp.server.mcpserver.exceptions import ToolError
 
 from ..speediance import offmachine as offmachine_adapt
-from . import body
+from . import body, recovery
 from ..speediance.muscles import attribute, muscle_index, ratios, untrained
 from ..speediance.parsing import epley, round_half
 from ._common import (
@@ -63,7 +63,8 @@ def _best_set(exercise: dict) -> dict | None:
 
 def get_athlete_snapshot(app, days: int = 14) -> dict:
     """Everything needed before planning: profile (bodyweight, age, watch; lastWeighIn says when the
-    bodyweight was measured and whether it is stale), the coaching memory
+    bodyweight was measured and whether it is stale), recovery (resting HR vs its average, the week's
+    training load), the coaching memory
     (active facts grouped as constraints{hard, soft} / preferences / goals / observations / conflicts,
     preferences, ★preferred / ⊘avoided exercises, owned equipment) and recent sessions, plus
     otherActivities imported from the phone health app (off-machine work — include it in load).
@@ -98,6 +99,8 @@ def get_athlete_snapshot(app, days: int = 14) -> dict:
             "avoidedExercises": [{"groupId": g, "name": m["name"], "reason": m["reason"]}
                                  for g, m in marks.items() if m["mark"] == "avoided"],
         },
+        # resting HR vs its recent average and the week's training load (get_recovery has the days)
+        "recovery": recovery.summary(app),
         "history": [record_summary(r) for r in sessions],
         "otherActivities": merge_health_imports(others),
     }
