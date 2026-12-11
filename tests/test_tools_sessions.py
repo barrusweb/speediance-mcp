@@ -43,7 +43,8 @@ class TestCalendar(unittest.TestCase):
         walk_day = days["2026-08-20"]  # phone-health walks aren't gym sessions, but aren't dropped either
         self.assertEqual(walk_day.get("trainingPlanList", []), [])
         self.assertEqual(walk_day["otherActivities"],
-                         [{"title": "Walk", "minutes": 11, "calorie": 30, "source": "phone health app"}])
+                         [{"title": "Walk", "minutes": 11, "calorie": 30, "source": "phone health app",
+                           "start": "15:19", "end": "15:29"}])
         self.assertEqual(list(days), sorted(days))
 
     def test_days_without_a_date_are_skipped(self):

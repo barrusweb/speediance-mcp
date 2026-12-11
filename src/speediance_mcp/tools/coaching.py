@@ -8,7 +8,7 @@ from ..speediance import offmachine as offmachine_adapt
 from ..speediance.muscles import attribute, muscle_index, ratios, untrained
 from ..speediance.parsing import epley, round_half
 from ._common import (
-    TEMPLATE_DELETED_NOTE, is_health_import, is_template_deleted, other_activity, record_summary, resolve_group,
+    TEMPLATE_DELETED_NOTE, is_health_import, is_template_deleted, merge_health_imports, record_summary, resolve_group,
     session_exercises,
 )
 
@@ -95,7 +95,7 @@ def get_athlete_snapshot(app, days: int = 14) -> dict:
                                  for g, m in marks.items() if m["mark"] == "avoided"],
         },
         "history": [record_summary(r) for r in sessions],
-        "otherActivities": [{"date": str(r.get("startTime", ""))[:10], **other_activity(r)} for r in others],
+        "otherActivities": merge_health_imports(others),
     }
 
 

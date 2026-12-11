@@ -27,7 +27,7 @@ class TestSnapshot(unittest.TestCase):
         self.assertEqual([h["trainingId"] for h in got["history"]], [5001, 5000, 7002, 7001])
         self.assertEqual(got["otherActivities"],
                          [{"date": "2026-08-20", "title": "Walk", "minutes": 11, "calorie": 30,
-                           "source": "phone health app"}])
+                           "source": "phone health app", "start": "15:19", "end": "15:29"}])
         self.assertEqual(got["profile"]["age"], 36)
         self.assertEqual(got["memory"]["facts"]["constraints"]["hard"][0]["text"], "No overhead pressing")
         self.assertEqual(got["memory"]["preferredExercises"], [{"groupId": 321, "name": "Barbell Bent Over Row"}])

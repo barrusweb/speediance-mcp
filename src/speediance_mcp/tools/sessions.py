@@ -10,7 +10,7 @@ from ..speediance.parsing import (
 )
 from ..speediance.routes import FREE_ROUTE, MANUAL_TYPE
 from ._common import (
-    TEMPLATE_DELETED_NOTE, is_health_import, is_template_deleted, other_activity, parse_date, parse_month,
+    TEMPLATE_DELETED_NOTE, is_health_import, is_template_deleted, merge_health_imports, parse_date, parse_month,
     session_exercises,
 )
 
@@ -26,16 +26,20 @@ def get_calendar(app, month: str) -> dict:
     get_session_detail. Reservations (isReservation:true) are scheduled templates. Activity imported
     from the user's phone health app (walks, rides, other off-machine work that reached Speediance)
     is listed per day under otherActivities — count it in weekly load, but it isn't a gym session.
+    Copies of one activity written by two phone apps (overlapping times) are merged into one entry.
     Speediance only holds what the phone synced; other sources (e.g. a wellness app) may have more."""
     month, first, last = parse_month(month)
     days = [d for d in app.api.calendar(month) if isinstance(d, dict) and d.get("date")]
     by_date = {d.get("date"): d for d in days}
-    for record in app.api.history(first, last):
+    history = app.api.history(first, last)
+    for activity in merge_health_imports([r for r in history if is_health_import(r)]):
+        date = activity.pop("date")
+        if date:
+            day = by_date.setdefault(date, {"date": date, "trainingPlanList": []})
+            day.setdefault("otherActivities", []).append(activity)
+    for record in history:
         date = str(record.get("startTime", ""))[:10]
         if is_health_import(record):
-            if date:
-                day = by_date.setdefault(date, {"date": date, "trainingPlanList": []})
-                day.setdefault("otherActivities", []).append(other_activity(record))
             continue
         day = by_date.setdefault(date, {"date": date, "trainingPlanList": []})
         plans = day.setdefault("trainingPlanList", [])

@@ -64,17 +64,78 @@ def session_exercises(app, route: str, payload, training_id) -> dict:
     return parsed
 
 
-def other_activity(record: dict) -> dict:
-    """A phone-health import (walk, ride...) as a small summary. Not a gym session."""
-    out = {"title": record.get("title") or "Phone health app activity",
-           "minutes": round((record.get("trainingTime") or 0) / 60),
-           "calorie": record.get("calorie"), "source": "phone health app"}
+def _health_window(record: dict) -> tuple[dt.datetime | None, dt.datetime | None]:
+    def parse(value):
+        try:
+            return dt.datetime.strptime(str(value), "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            return None
+    start, end = parse(record.get("startTime")), parse(record.get("endTime"))
+    seconds = record.get("trainingTime") or 0
+    if start and not end and seconds:
+        end = start + dt.timedelta(seconds=seconds)
+    if end and not start and seconds:
+        start = end - dt.timedelta(seconds=seconds)
+    return start, end
+
+
+def _miles(record: dict) -> float:
     try:
-        miles = float(record.get("mileage") or 0)
+        return float(record.get("mileage") or 0)
     except (TypeError, ValueError):
-        miles = 0.0
-    if miles >= 0.01:
-        out["distanceMiles"] = round(miles, 2)
+        return 0.0
+
+
+def merge_health_imports(records: list) -> list[dict]:
+    """Phone-health imports (walks, rides...) as small summaries, one per activity. Not gym sessions.
+
+    The phone's health store often holds the same walk twice, written by two apps (e.g. a walking pad's
+    app and the phone or watch), sometimes with one of them split into pieces. Speediance imports every
+    copy. Records whose time windows overlap are merged into one activity spanning them all: minutes is
+    that span, calories the largest single value (copies, not extra work). The copies' distances
+    often disagree; then distanceMiles is left out and distances lists each copy's value. `records`
+    says how many imports were merged."""
+    timed, untimed = [], []
+    for record in records:
+        start, end = _health_window(record)
+        (timed if start and end else untimed).append((start, end, record))
+    clusters: list[list] = []
+    for start, end, record in sorted(timed, key=lambda x: x[0]):
+        if clusters and start < clusters[-1][1]:
+            cluster = clusters[-1]
+            cluster[1] = max(cluster[1], end)
+            cluster[2].append(record)
+        else:
+            clusters.append([start, end, [record]])
+    out = []
+    for start, end, group in clusters:
+        out.append(_activity(group, start, end))
+    for _, _, record in untimed:
+        out.append(_activity([record], None, None))
+    return out
+
+
+def _activity(group: list, start: dt.datetime | None, end: dt.datetime | None) -> dict:
+    titles = [r.get("title") for r in group if r.get("title")]
+    if start and end:
+        minutes = round((end - start).total_seconds() / 60)
+    else:
+        minutes = round(max(r.get("trainingTime") or 0 for r in group) / 60)
+    calories = [r.get("calorie") for r in group if r.get("calorie") is not None]
+    out = {"title": titles[0] if titles else "Phone health app activity", "minutes": minutes,
+           "calorie": max(calories) if calories else None, "source": "phone health app"}
+    if start:
+        out["date"], out["start"] = start.date().isoformat(), start.strftime("%H:%M")
+        out["end"] = end.strftime("%H:%M")
+    else:
+        out["date"] = str(group[0].get("startTime") or group[0].get("endTime") or "")[:10]
+    miles = [round(m, 2) for m in (_miles(r) for r in group) if m >= 0.01]
+    if miles and max(miles) - min(miles) <= 0.1 * max(miles):
+        out["distanceMiles"] = max(miles)
+    elif miles:
+        out["distances"] = sorted(miles)
+    if len(group) > 1:
+        out["records"] = len(group)
     return out
 
 
