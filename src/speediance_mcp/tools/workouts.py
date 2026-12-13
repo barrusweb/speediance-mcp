@@ -106,6 +106,11 @@ def _resolve_specs(app, exercises) -> list[dict]:
             sets = validate_sets(item["kind"], exercise.get("sets"), rest_seconds)
         except ValueError as exc:
             raise ToolError(f"{item['name']}: {exc}.") from None
+        if not item["unilateral"] and any(s["side"] for s in sets):
+            # Speediance answers a side on a two-sided movement with a bare server error (code 500).
+            raise ToolError(f"{item['name']} isn't one-sided on Speediance, so its sets can't name a side. "
+                            "Leave out \"side\" (to work each side, give the time or reps for both together) "
+                            "or pick a one-sided movement.")
         if item["kind"] == "level" and is_row_ski(raw_by_id.get(item["groupId"]) or {}):
             low, high = ROW_SKI_LEVELS
             bad = [s["level"] for s in sets if not low <= s["level"] <= high]

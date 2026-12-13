@@ -82,6 +82,16 @@ class TestWorkoutTools(unittest.TestCase):
         self.assertEqual(actions[1]["leftRight"], "1,2")
         self.assertEqual(actions[2]["level"], "12")
 
+    def test_a_side_on_a_two_sided_movement_is_refused_before_sending(self):
+        store = TemplateStore()
+        app, _ = make_app(self, store.routes())
+        two_sided = [{"name": "bent over row", "sets": [{"reps": 8, "weight": 50, "side": 1},
+                                                        {"reps": 8, "weight": 50, "side": 2}]}]
+        with self.assertRaises(ToolError) as caught:
+            workouts.create_workout(app, "Push", two_sided)
+        self.assertIn("isn't one-sided", str(caught.exception))
+        self.assertEqual(store.posts, [])
+
     def test_create_flags_avoided_exercises(self):
         store = TemplateStore()
         app, _ = make_app(self, store.routes())
