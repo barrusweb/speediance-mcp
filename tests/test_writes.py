@@ -86,9 +86,14 @@ class TestValidateWholeNumbers(unittest.TestCase):
             self.assertIs(type(got), int)
         self.assertEqual(writes.validate_sets("timed", [{"seconds": 30, "side": "2"}])[0]["side"], 2)
         self.assertIsNone(writes.validate_sets("timed", [{"seconds": 30, "side": 0}])[0]["side"])
-        for side in (1.5, "left", 3):
+        for side in (1.5, "middle", 3):
             with self.subTest(side=side), self.assertRaises(ValueError):
                 writes.validate_sets("reps", [{"reps": 8, "weight": 50, "side": side}])
+
+    def test_side_words_are_accepted(self):
+        def side(value):
+            return writes.validate_sets("timed", [{"seconds": 30, "side": value}])[0]["side"]
+        self.assertEqual([side(v) for v in ("left", "Right", " L ", "r", "both", "none")], [1, 2, 1, 2, None, None])
 
     def test_float_side_builds_a_clean_left_right_csv(self):
         sets = writes.validate_sets("reps", [{"reps": 8, "weight": 50, "side": 2.0}])

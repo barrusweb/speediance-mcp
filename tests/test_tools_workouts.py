@@ -68,8 +68,16 @@ class TestWorkoutTools(unittest.TestCase):
         got = workouts.get_workout(app, "a" * 24)
         self.assertEqual(got["exercises"][0]["kind"], "reps")
         self.assertEqual(got["exercises"][0]["sets"][0], {"reps": 12, "weight": 30.0, "side": None, "rest": 60})
+        self.assertIs(got["exercises"][0]["unilateral"], False)
         with self.assertRaises(ToolError):
             workouts.get_workout(app, "nope")
+
+    def test_get_workout_says_which_movements_are_one_sided(self):
+        store = TemplateStore()
+        app, _ = make_app(self, store.routes())
+        code = workouts.create_workout(app, "Push", PUSH)["code"]
+        got = workouts.get_workout(app, code)
+        self.assertEqual([e["unilateral"] for e in got["exercises"]], [False, True, False])
 
     def test_create_verified(self):
         store = TemplateStore()

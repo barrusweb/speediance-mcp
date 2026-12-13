@@ -53,7 +53,8 @@ def list_my_workouts(app) -> dict:
 
 def get_workout(app, code: str) -> dict:
     """A template's full prescription: exercises in order, each set's reps (or seconds), weight,
-    Vita level, side and rest. Weights are in displayUnit."""
+    Vita level, side and rest. Weights are in displayUnit. Each exercise's `unilateral` says whether
+    Speediance treats it as one-sided: only those sets may name a side."""
     row = _row_by_code(app, code)
     detail = app.api.template(row["code"])
     if not detail:
@@ -63,7 +64,9 @@ def get_workout(app, code: str) -> dict:
     for exercise in workout["exercises"]:
         raw = variants.get(exercise["actionLibraryId"])
         if raw:
-            exercise["kind"] = _row_ski_kind(raw, summarize_exercise(raw)["kind"],
+            summary = summarize_exercise(raw)
+            exercise["unilateral"] = summary["unilateral"]
+            exercise["kind"] = _row_ski_kind(raw, summary["kind"],
                                              any(s.get("level") for s in exercise["sets"]))
             exercise["sets"] = sets_for_kind(exercise["kind"], exercise["sets"])
     return {**workout, "displayUnit": app.api.unit}
@@ -203,7 +206,9 @@ def create_workout(app, name: str, exercises: list[dict]) -> dict:
     rowing/ski -> {"seconds": 240, "level": 6} where level is the resistance level 1-10 (optional; if given,
     give it on every set). The machine applies only the FIRST set's level to an exercise entry, so pieces at different
     resistances must be separate entries.
-    Optional per set: "side" 1=left / 2=right (unilateral moves alternate automatically), "rest", and on
+    Optional per set: "side" 1=left / 2=right, only on one-sided movements (`unilateral` in list_exercises
+    and get_workout; they alternate sides automatically when side is left out). A two-sided movement can't
+    take a side: Speediance rejects it, so work both sides in one set. Also "rest", and on
     reps sets "mode": "standard" | "eccentric" | "chains" (Dynamic Weight; omitted = standard. get_workout shows each set's mode: pass it back
     to keep it).
     Weights are in displayUnit. The template is read back after saving; verified:false means Speediance

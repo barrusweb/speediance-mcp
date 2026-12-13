@@ -76,12 +76,17 @@ def _whole(raw: dict, key: str, number: int) -> int:
     return int(as_float)
 
 
+_SIDE_WORDS = {"left": 1, "l": 1, "right": 2, "r": 2, "none": 0, "both": 0}
+
+
 def _set_side(raw: dict, number: int) -> int | None:
-    """None/0 (no side), or 1 (left) / 2 (right) as an int."""
+    """None/0 (no side), or 1 (left) / 2 (right) as an int; "left"/"right" are accepted too."""
     value = raw.get("side")
     error = ValueError(f"set {number}: side must be 1 (left) or 2 (right)")
     if value is None:
         return None
+    if isinstance(value, str) and value.strip().lower() in _SIDE_WORDS:
+        return _SIDE_WORDS[value.strip().lower()] or None
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise error
     try:
