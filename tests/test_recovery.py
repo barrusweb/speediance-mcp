@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import unittest
 
+from speediance_mcp.speediance.client import Rejected
 from speediance_mcp.tools import coaching, recovery
 from tests import fixtures as fx
 from tests.helpers import api_error, make_app
@@ -52,6 +53,40 @@ class TestRecovery(unittest.TestCase):
         app, _ = make_app(self, routes)
         self.assertIsNone(coaching.get_athlete_snapshot(app)["recovery"])
 
+
+    def test_a_night_with_sleep_hrv_and_readiness(self):
+        app, fake = make_app(self)
+        day = fx.TODAY - dt.timedelta(days=1)
+        got = recovery.night(app, day)
+        self.assertEqual(got["sleep"], {
+            "score": 64, "asleepMinutes": 330, "inBedMinutes": 350, "bedtime": f"{day}T00:30", "wake": f"{day}T06:30",
+            "stageMinutes": {"awake": 30, "rem": 60, "light": 210, "deep": 60},
+            "scoreParts": {"duration": 25, "quality": 20, "regularity": 12, "efficiency": 7},
+            "goalMinutes": 450, "comment": "Too short."})
+        self.assertEqual((got["hrv"], got["recoveryScore"]), (32.5, 55.0))
+        self.assertEqual(got["condition"], {"score": 61.5, "fitness": 100.0, "fatigue": 70.0, "trainingStatus": 0.6})
+        self.assertEqual(fake.calls("GET", fx.SLEEP_PATH)[0].url.params["dateStr"], day.isoformat())
+
+    def test_a_bedtime_before_midnight_is_on_the_day_before(self):
+        app, _ = make_app(self)
+        got = recovery.night(app, fx.TODAY)
+        self.assertEqual((got["sleep"]["bedtime"], got["sleep"]["wake"]),
+                         (f"{fx.TODAY - dt.timedelta(days=1)}T22:50", f"{fx.TODAY}T06:40"))
+        self.assertIsNone(got["condition"])          # the server's code 500: no value yet
+        self.assertIsNone(got["hrv"])
+
+    def test_an_empty_night(self):
+        app, _ = make_app(self)
+        got = recovery.night(app, fx.TODAY - dt.timedelta(days=5))
+        self.assertEqual(got, {"date": (fx.TODAY - dt.timedelta(days=5)).isoformat(), "sleep": None, "hrv": None,
+                               "recoveryScore": None, "condition": None})
+
+    def test_other_errors_reading_a_night_are_raised(self):
+        routes = fx.standard_routes()
+        routes[("GET", fx.CONDITION_PATH)] = api_error(10, "bad parameter")
+        app, _ = make_app(self, routes)
+        with self.assertRaises(Rejected):
+            recovery.night(app, fx.TODAY)
 
 if __name__ == "__main__":
     unittest.main()

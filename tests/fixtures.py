@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import datetime as dt
 
+import httpx2
+
 TODAY = dt.date(2026, 8, 31)
 
 HISTORY_PATH = "/api/mobile/v2/report/userTrainingDataRecord"
@@ -18,6 +20,9 @@ BODY_PATH = "/api/mobile/bodyFatMeasurement/page"
 WEIGHTS_PATH = "/api/app/userBody/weightGroupByDate/list"
 MONITOR_PATH = "/api/mobile/userHealth/monitor/index"
 LOAD_PATH = "/api/mobile/userHealth/trainingLoad/dateRange"
+SLEEP_PATH = "/api/mobile/userHealth/sleep"
+NIGHT_PATH = "/api/mobile/userHealth/recovery/detailByDate"
+CONDITION_PATH = "/api/mobile/userHealth/physicalCondition/detailByDate"
 DETAIL = "/api/app/trainingInfo/"
 
 PROFILE = {"appUserId": 1001, "email": "athlete@example.com", "sex": 1, "weight": 80.0,
@@ -303,6 +308,56 @@ def load_route(request):
     return rows
 
 
+def _ts(day, hour, minute=0):
+    return int(dt.datetime.combine(day, dt.time(hour, minute)).timestamp())
+
+
+# Nights by the date they ended on: TODAY and the day before have sleep; TODAY-2 has a readiness value
+# only. HRV came through once. Every other day is empty.
+def _night(day, score, asleep_s, bed, wake, stages, parts, text):
+    return {"sleep": float(asleep_s), "bedDownSleep": asleep_s + 1200, "startTimeStamp": _ts(day - dt.timedelta(days=1), *bed)
+            if bed[0] > 12 else _ts(day, *bed), "endTimeStamp": _ts(day, *wake), "sleepScore": score,
+            "dtos": [{"sleepType": 7, "sleep": 0.0}, {"sleepType": 6, "sleep": 0.0}]
+            + [{"sleepType": t, "sleep": float(v)} for t, v in stages.items()]
+            + [{"sleepType": 1, "sleep": float(asleep_s), "sleepScore": score}],
+            "dataExt": "{}", **parts, "sourceType": 6, "targetSleepMin": 450, "shortText": text,
+            "secondaryMetric": {"deepSleepDuration": stages[5]}}
+
+
+SLEEP = {
+    TODAY: _night(TODAY, 88, 27000, (22, 50), (6, 40), {2: 1200, 3: 6000, 4: 15000, 5: 6000},
+                  {"sleepDurationScore": 42, "sleepQualityScore": 27, "sleepRegularityScore": 19}, "A solid night."),
+    TODAY - dt.timedelta(days=1): _night(TODAY - dt.timedelta(days=1), 64, 19800, (0, 30), (6, 30),
+                                         {2: 1800, 3: 3600, 4: 12600, 5: 3600},
+                                         {"sleepDurationScore": 25, "sleepQualityScore": 20,
+                                          "sleepEfficiencyScore": 7, "sleepRegularityScore": 12}, "Too short."),
+}
+NIGHT = {TODAY: {"nightRestingHeartRateResp": {"nightRestHeartRate": 68.0, "nightRestHeartRateAvg": 62.0},
+                 "sleepResp": {"sleepScore": 88.0, "sleepScoreAvg": 80.0}, "nightHrvResp": {},
+                 "recoveryScoreResp": {}, "muscleLoadResp": {}},
+         TODAY - dt.timedelta(days=1): {"nightRestingHeartRateResp": {"nightRestHeartRate": 61.0},
+                                        "nightHrvResp": {"nightHrv": 32.5, "nightHrvAvg": 32.5},
+                                        "recoveryScoreResp": {"recoveryScore": 55.0, "sourceType": 6}}}
+CONDITION = {TODAY - dt.timedelta(days=d): {"physicalConditionResp": {"dateStr": (TODAY - dt.timedelta(days=d)).isoformat(),
+                                                                      "physicalConditionScore": s, "fitness": 100.0,
+                                                                      "fatigue": f, "trainingStatus": 0.6}}
+             for d, s, f in ((1, 61.5, 70.0), (2, 58.0, 66.0))}
+
+
+def by_day_route(table, empty):
+    def route(request):
+        day = dt.date.fromisoformat(request.url.params["dateStr"])
+        return table.get(day, empty() if callable(empty) else empty)
+    return route
+
+
+def condition_route(request):
+    day = dt.date.fromisoformat(request.url.params["dateStr"])
+    if day in CONDITION:
+        return CONDITION[day]
+    return httpx2.Response(200, json={"code": 500, "message": "server error"})
+
+
 def standard_routes() -> dict:
     routes = {
         ("GET", "/api/app/userinfo/info"): PROFILE,
@@ -338,6 +393,9 @@ def standard_routes() -> dict:
         ("GET", WEIGHTS_PATH): weights_route(WEIGHT_GROUPS),
         ("GET", MONITOR_PATH): MONITOR,
         ("GET", LOAD_PATH): load_route,
+        ("GET", SLEEP_PATH): by_day_route(SLEEP, {"sleep": 0, "targetSleepMin": 450}),
+        ("GET", NIGHT_PATH): by_day_route(NIGHT, lambda: {"recoveryScoreResp": {}, "nightHrvResp": {}, "nightRestingHeartRateResp": {}, "sleepResp": {}, "muscleLoadResp": {}}),
+        ("GET", CONDITION_PATH): condition_route,
         ("GET", "/api/mobile/exclusivePlan/page"): PROGRAMS,
         ("GET", "/api/app/exclusivePlan/77"): PROGRAM_77,
     }

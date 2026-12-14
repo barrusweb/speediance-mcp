@@ -28,8 +28,34 @@ for the ones added since).
 - Answer code 12 (method not supported) to GET, so likely POST: `/app/trainingInfo/rpe`,
   `/app/userDietRecord/list`, `/mobile/userHealth/nutrition/target/query`,
   `/app/customTrainingTemplate/getNextGroupParam`, `/app/strengthAssessmentReport/query1rmList`.
-- Code 10 (parameters unknown): `/mobile/userHealth/sleep`, `recovery/detailByDate`,
-  `physicalCondition/listDailyDateRange`, `baseline/latestRollingValue`, `calendar/scores`.
+- The per-day health endpoints take `dateStr=YYYY-MM-DD` (a `date` parameter is refused with code 10). The
+  day is the local date the night ended on, so the night of the 9th to the 10th is `dateStr` 10th. A day
+  with no data answers an empty object or `{"sleep": 0, ...}`; `physicalCondition/detailByDate` answers code
+  500 instead.
+  - `GET /mobile/userHealth/sleep?dateStr`: one night from the wearable. `sleep` is seconds asleep,
+    `bedDownSleep` seconds in bed; `startTimeStamp`/`endTimeStamp` are real epoch seconds; `sleepScore`
+    (0-100) is the sum of `sleepDurationScore`, `sleepQualityScore`, `sleepRegularityScore` and, on some
+    nights, `sleepEfficiencyScore` (each `...Percent` field is that part's maximum). `dtos[].sleepType`:
+    1 = whole night, 2 = awake, 3 = REM, 4 = light (core), 5 = deep, 6 and 7 seen only as 0.
+    `secondaryMetric` has `deepSleepDuration`, `longestSleepStreak` and `scheduleDeviation` (seconds),
+    `targetSleepMin` the user's goal and `shortText` the app's one-line comment. `dataExt` is a JSON string
+    with the raw stage list from the health app; its `startDateTime`/`endDateTime` are local clock times
+    written as if they were UTC, so use `startTimeStamp`/`endTimeStamp` for times.
+  - `GET /mobile/userHealth/recovery/detailByDate?dateStr`: `nightRestingHeartRateResp`
+    (`nightRestHeartRate`, `nightRestHeartRateAvg`), `sleepResp` (`sleepScore`, `sleepScoreAvg`),
+    `nightHrvResp` (`nightHrv`, `nightHrvAvg`) and `recoveryScoreResp` (`recoveryScore`). Each part is `{}`
+    when the wearable sent nothing for it; from some wearables, HRV and the recovery score are rare. The
+    averages are the app's own running baselines.
+  - `GET /mobile/userHealth/physicalCondition/detailByDate?dateStr`: the app's readiness model:
+    `physicalConditionScore` (0-100), `fitness`, `fatigue`, `trainingStatus`, with `trainingStatusScore`
+    and `sleepScore` and their averages in `physicalConditionParam`.
+  - `GET /mobile/userHealth/sleepStandard`: the normal share of the night for each stage (`remList`,
+    `deepList`, `coreList`, `awakeList` as [low, high]). `mockReport/hasRealSleepData` and
+    `hasRealRecoveryData` answer true/false.
+- Still code 10 with every parameter tried (`dateStr`, `date`, `startDate`/`endDate`, `startDateStr`/
+  `endDateStr`, `month`): `physicalCondition/listDailyDateRange`, `baseline/latestRollingValue`,
+  `calendar/scores`, `newIndex/healthDataIndicators`. `newIndex/healthData` and `appIndex/healthData`
+  answer code 500; `sleep/rhythm` and `sleep/target/detail` answer code 12 (likely POST).
 - `/mobile/bodyFatMeasurement/dateType/latest`, `/mobile/bodyFatMeasurement/dates` and `/app/userBody/page`
   answer code 10 (parameter error) without parameters; their parameters are unknown.
 

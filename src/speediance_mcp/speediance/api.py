@@ -264,6 +264,23 @@ class SpeedianceAPI:
             day = stop + dt.timedelta(days=1)
         return out
 
+    def sleep_night(self, day: dt.date) -> dict:
+        """The night that ended on local date `day`, from the wearable: score and its parts, seconds asleep
+        and per stage, bed and wake times. `{"sleep": 0, ...}` when there is none."""
+        return self.client.get("/api/mobile/userHealth/sleep", params={"dateStr": day.isoformat()}) or {}
+
+    def night_recovery(self, day: dt.date) -> dict:
+        """Overnight resting HR, HRV and the app's recovery score for local date `day`, each against the
+        app's running average; a part is `{}` when the wearable sent nothing for it."""
+        return self.client.get("/api/mobile/userHealth/recovery/detailByDate",
+                               params={"dateStr": day.isoformat()}) or {}
+
+    def physical_condition(self, day: dt.date) -> dict:
+        """The app's readiness model for local date `day` (condition score, fitness, fatigue). The server
+        answers code 500 for a day it has no value for."""
+        return self.client.get("/api/mobile/userHealth/physicalCondition/detailByDate",
+                               params={"dateStr": day.isoformat()}) or {}
+
     # --- programs --------------------------------------------------------------
     def programs(self) -> list[dict]:
         return self.client.get("/api/mobile/exclusivePlan/page", params={"pageNo": 1, "pageSize": 200}) or []

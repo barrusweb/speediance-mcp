@@ -1,7 +1,8 @@
 """Recovery signals: the app's health monitor (daily resting HR, respiratory rate, skin temperature,
 stress, blood oxygen from the wearable it imports) and its daily training load (TRIMP) with the
 recommended range. The monitor only returns about the last 7 days; training load goes back further.
-Monitor dates come from createTimestamp in local time (its `date` string is UTC)."""
+Monitor dates come from createTimestamp in local time (its `date` string is UTC). `night` reads one
+night's sleep, overnight HRV and the app's readiness score (one day per request, three requests)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,8 @@ import datetime as dt
 import json
 from statistics import mean
 
-from ..speediance.client import SpeedianceError
+from ..speediance.client import Rejected, SpeedianceError
+from .. import localtime
 from .body import measured_at
 
 # monitor key -> (output name, unit)
@@ -54,6 +56,58 @@ def load_days(app, start: dt.date, end: dt.date) -> list[dict]:
                     "rangeMin": r.get("recommendMin"), "rangeMax": r.get("recommendMax"),
                     "sessions": r.get("trainingCount") or 0})
     return out
+
+
+# sleepType in the sleep answer's dtos -> stage name (1 is the whole night; 6 and 7 have only been 0)
+SLEEP_STAGES = {2: "awake", 3: "rem", 4: "light", 5: "deep"}
+SCORE_PARTS = {"duration": "sleepDurationScore", "quality": "sleepQualityScore",
+               "regularity": "sleepRegularityScore", "efficiency": "sleepEfficiencyScore"}
+
+
+def _minutes(seconds) -> int | None:
+    return round(seconds / 60) if isinstance(seconds, (int, float)) else None
+
+
+def _clock(ts) -> str | None:
+    """Epoch seconds -> local 'YYYY-MM-DDTHH:MM'."""
+    if not isinstance(ts, (int, float)) or ts <= 0:
+        return None
+    return localtime.from_timestamp(ts).strftime("%Y-%m-%dT%H:%M")
+
+
+def _sleep(raw: dict) -> dict | None:
+    if not raw.get("sleep") or not raw.get("sleepScore"):
+        return None
+    stages = {SLEEP_STAGES[d["sleepType"]]: _minutes(d.get("sleep"))
+              for d in raw.get("dtos") or [] if d.get("sleepType") in SLEEP_STAGES}
+    parts = {name: raw[key] for name, key in SCORE_PARTS.items() if raw.get(key) is not None}
+    return {"score": raw["sleepScore"], "asleepMinutes": _minutes(raw["sleep"]),
+            "inBedMinutes": _minutes(raw.get("bedDownSleep")), "bedtime": _clock(raw.get("startTimeStamp")),
+            "wake": _clock(raw.get("endTimeStamp")), "stageMinutes": stages, "scoreParts": parts,
+            "goalMinutes": raw.get("targetSleepMin"), "comment": raw.get("shortText") or None}
+
+
+def night(app, day: dt.date) -> dict:
+    """The night that ended on local date `day`: `sleep` (score 0-100 and its parts, minutes asleep, in bed
+    and per stage, local bed and wake times, the user's goal, the app's comment), `hrv` (ms) and the app's
+    `recoveryScore` when the wearable sent them, and `condition`: the app's readiness model (score 0-100,
+    fitness, fatigue, trainingStatus). Missing parts are None. Auth and network errors are raised."""
+    sleep = _sleep(app.api.sleep_night(day))
+    rec = app.api.night_recovery(day)
+    hrv = (rec.get("nightHrvResp") or {}).get("nightHrv")
+    score = (rec.get("recoveryScoreResp") or {}).get("recoveryScore")
+    try:
+        cond_raw = app.api.physical_condition(day)
+    except Rejected as exc:
+        if exc.code != 500:   # 500 is the server's answer for a day without a value
+            raise
+        cond_raw = {}
+    pc = cond_raw.get("physicalConditionResp") or {}
+    condition = None
+    if pc.get("physicalConditionScore") is not None:
+        condition = {"score": pc["physicalConditionScore"], "fitness": pc.get("fitness"),
+                     "fatigue": pc.get("fatigue"), "trainingStatus": pc.get("trainingStatus")}
+    return {"date": day.isoformat(), "sleep": sleep, "hrv": hrv, "recoveryScore": score, "condition": condition}
 
 
 def _trend(points: list[dict]) -> dict | None:
