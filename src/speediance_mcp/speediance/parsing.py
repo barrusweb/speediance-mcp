@@ -56,15 +56,62 @@ def _heart(value) -> float | None:
     return number if number and number > 0 else None
 
 
-def set_load(detail: dict, side: int | None) -> float | None:
+FALSE_START_SHARE = 0.25      # a rep that moved less than this share of the set's median range
+FALSE_START_MIN_REPS = 3      # fewer reps than this: no median to judge by
+
+
+def _barely_moved(amplitudes: list[float]) -> set[int]:
+    if len(amplitudes) < FALSE_START_MIN_REPS:
+        return set()
+    ordered = sorted(amplitudes)
+    mid = len(ordered) // 2
+    median = ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+    if median <= 0:
+        return set()
+    return {i for i, a in enumerate(amplitudes) if a < FALSE_START_SHARE * median}
+
+
+def false_starts(detail: dict, side: int | None, reps: int) -> set[int]:
+    """Reps (0-based) the machine counted that were really a failed pull at a load set too heavy, which
+    the user then turned down. Per cable: the rep barely moved (`*Amplitudes`, range of motion per
+    rep, under FALSE_START_SHARE of the set's median) and its load is above every real rep's, so the
+    load changed after it. A short rep at the set's own load stays (the sensor sometimes reads 0 for
+    a real rep). On an unpinned set a rep must be a false start on every cable that reports one.
+    Only when each cable's series lines up with the rep count (and its weights) rep for rep; anything
+    ragged keeps every rep, since telemetry channels are never zipped on a guess."""
+    names = {1: ("left",), 2: ("right",)}.get(side, ("left", "right"))
+    found: set[int] | None = None
+    fallback = nums(detail.get("weights"))
+    for name in names:
+        amps = nums(detail.get(f"{name}Amplitudes"))
+        if not amps:
+            continue
+        weights = nums(detail.get(f"{name}Weights"))
+        if not weights and not (detail.get("leftWeights") or detail.get("rightWeights")):
+            weights = fallback               # the load comes from `weights`: it must line up too
+        if not weights or len(amps) != reps or len(weights) != reps:
+            return set()
+        flagged = _barely_moved(amps)
+        working = max((w for i, w in enumerate(weights) if i not in flagged), default=None)
+        flagged = {i for i in flagged if working is not None and weights[i] > working}
+        found = flagged if found is None else found & flagged
+    return found or set()
+
+
+def set_load(detail: dict, side: int | None, drop: set[int] | frozenset = frozenset()) -> float | None:
     """The resistance of one set: side arrays first, `weights` only as a fallback.
 
     A pinned side (1/2) is a unilateral set: that side's array max, alone. Otherwise, when both
     cables are populated, both carry the load, so the set's resistance is max(left) + max(right) —
-    never zip the two arrays by index, they're independent ragged telemetry series.
+    never zip the two arrays by index, they're independent ragged telemetry series. `drop`: reps
+    (from false_starts) left out of every series, which false_starts has checked line up.
     """
-    left = nums(detail.get("leftWeights"))
-    right = nums(detail.get("rightWeights"))
+    def series(key: str) -> list[float]:
+        values = nums(detail.get(key))
+        return [v for i, v in enumerate(values) if i not in drop] if drop else values
+
+    left = series("leftWeights")
+    right = series("rightWeights")
     if side == 1 and left:
         return max(left)
     if side == 2 and right:
@@ -73,7 +120,7 @@ def set_load(detail: dict, side: int | None) -> float | None:
         return max(left) + max(right)
     if left or right:
         return max(left or right)
-    weights = nums(detail.get("weights"))
+    weights = series("weights")
     return max(weights) if weights else None
 
 
@@ -83,6 +130,8 @@ def _list_set(kind: str, raw: dict, index: int) -> dict:
     target = int(_num(raw.get("targetCount")) or 0)
     seconds = int(_num(raw.get("time")) or 0)
     side = _side(raw.get("leftRight", detail.get("leftRight")))
+    drop = false_starts(detail, side, done) if kind == "reps" else set()
+    done -= len(drop)
     entry = {
         "setIndex": index,
         "reps": done if kind != "timed" else None,
@@ -94,8 +143,10 @@ def _list_set(kind: str, raw: dict, index: int) -> dict:
         "maxHeartRate": _heart(raw.get("maxHeartRate")),
         "skipped": (done == 0) if kind == "reps" else (seconds == 0),
     }
+    if drop:
+        entry["falseStarts"] = len(drop)    # counted by the machine, left out of reps and load
     if kind == "reps":
-        load = set_load(detail, side)
+        load = set_load(detail, side, drop)
         entry["weight"] = round(load, 1) if load is not None else None
     if kind == "level":
         levels = nums(raw.get("level")) or nums(detail.get("level"))

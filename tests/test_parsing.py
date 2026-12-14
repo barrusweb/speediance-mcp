@@ -44,6 +44,50 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(parsing.set_load(detail, 2), 26.0)
 
 
+class TestFalseStarts(unittest.TestCase):
+    """A rep the machine counted that barely moved (too heavy, so the user turned the load down)."""
+
+    @staticmethod
+    def _set(left_amps, right_amps, left_w, right_w, done=None, side=0):
+        return {"finishedCount": done if done is not None else len(left_w), "targetCount": 10, "time": 10,
+                "leftRight": side,
+                "trainingInfoDetail": {"leftAmplitudes": left_amps, "rightAmplitudes": right_amps,
+                                       "leftWeights": left_w, "rightWeights": right_w,
+                                       "weights": [l + r for l, r in zip(left_w, right_w)]}}
+
+    def test_a_barely_moved_first_rep_is_left_out_of_reps_and_load(self):
+        st = self._set([0.03] + [0.4] * 5, [0.0] + [0.42] * 5, [80.0] + [50.0] * 5, [80.0] + [50.0] * 5)
+        (ex,) = parsing.parse_list_exercises([{"actionLibraryName": "Cable Row", "finishedReps": [st]}])
+        log = ex["setLog"][0]
+        self.assertEqual((log["reps"], log["weight"], log["falseStarts"]), (5, 100.0, 1))
+        self.assertEqual(ex["volume"], 500.0)
+
+    def test_full_reps_and_a_short_one_on_one_cable_only_are_kept(self):
+        full = self._set([0.4] * 6, [0.4] * 6, [50.0] * 6, [50.0] * 6)
+        one_cable = self._set([0.02] + [0.4] * 5, [0.4] * 6, [50.0] * 6, [50.0] * 6)
+        for st in (full, one_cable):
+            log = parsing._list_set("reps", st, 1)
+            self.assertEqual((log["reps"], log["weight"]), (6, 100.0))
+            self.assertNotIn("falseStarts", log)
+
+    def test_a_short_rep_at_the_sets_own_load_is_kept(self):
+        # the sensor can read no movement on a real rep; only a heavier pull before a turn-down is dropped
+        st = self._set([0.0, 0.0] + [0.08] * 6, [0.0, 0.0] + [0.08] * 6, [30.0] * 8, [30.0] * 8)
+        log = parsing._list_set("reps", st, 1)
+        self.assertEqual((log["reps"], log["weight"]), (8, 60.0))
+
+    def test_a_pinned_side_is_judged_on_its_own_cable(self):
+        st = self._set([0.4] * 6, [0.01] + [0.4] * 5, [20.0] * 6, [40.0] + [20.0] * 5, side=2)
+        log = parsing._list_set("reps", st, 1)
+        self.assertEqual((log["reps"], log["weight"]), (5, 20.0))
+
+    def test_ragged_or_short_series_keep_every_rep(self):
+        ragged = self._set([0.02] + [0.4] * 6, [0.02] + [0.4] * 6, [80.0] + [50.0] * 5, [80.0] + [50.0] * 5)
+        two = self._set([0.02, 0.4], [0.02, 0.4], [80.0, 50.0], [80.0, 50.0])
+        self.assertEqual(parsing._list_set("reps", ragged, 1)["reps"], 6)
+        self.assertEqual(parsing._list_set("reps", two, 1)["weight"], 160.0)
+
+
 class TestListExercises(unittest.TestCase):
     def test_worked_sets_skipped_sets_and_loads(self):
         row, fly = parsing.parse_list_exercises(fx.CTT_5001)

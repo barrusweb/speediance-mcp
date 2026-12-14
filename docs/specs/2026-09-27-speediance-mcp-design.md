@@ -566,3 +566,12 @@ Recorded after the phase-1 final review (2026-09-27):
     hard/soft, preferences, goals, 10 most recent observations, read-time conflicts,
     legacyToReview). Facts live in a new `curated_facts` table; the legacy `facts` table is left
     untouched and each of its rows is copied once, archived, for the user to curate.
+17. A rep that barely moved is a false start, not a rep: the machine counts any pull, so a first rep
+    at a load set too heavy (the user then turns it down) became "12 reps at the heavy load" on a set
+    really done at the lighter one. A rep whose range of motion (`leftAmplitudes`/`rightAmplitudes`)
+    is under a quarter of the set's median and whose load is above every real rep's (the load was
+    turned down after it), on every cable that reports one (only the pinned cable on a one-sided
+    set), is left out of the set's reps and load and counted in `falseStarts`. A short rep at the
+    set's own load stays: the sensor can read no movement on a real rep. Sets
+    of fewer than 3 reps, or whose series don't line up with the rep count, keep every rep (§8.5:
+    no zipping on a guess). Verified live 2026-12-14.
