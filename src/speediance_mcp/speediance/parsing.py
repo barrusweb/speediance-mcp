@@ -98,13 +98,21 @@ def false_starts(detail: dict, side: int | None, reps: int) -> set[int]:
     return found or set()
 
 
-def set_load(detail: dict, side: int | None, drop: set[int] | frozenset = frozenset()) -> float | None:
+CABLE_SHARE = 0.75       # a cable that counted at least this share of a set's reps carried the load
+
+
+def set_load(detail: dict, side: int | None, drop: set[int] | frozenset = frozenset(),
+             reps: int | None = None) -> float | None:
     """The resistance of one set: side arrays first, `weights` only as a fallback.
 
-    A pinned side (1/2) is a unilateral set: that side's array max, alone. Otherwise, when both
-    cables are populated, both carry the load, so the set's resistance is max(left) + max(right) —
-    never zip the two arrays by index, they're independent ragged telemetry series. `drop`: reps
-    (from false_starts) left out of every series, which false_starts has checked line up.
+    With `reps` (the set's counted reps), each cable's rep count says which cables carried the load:
+    both counted (nearly) every rep -> a bar, belt or both handles, so max(left) + max(right) even
+    when the set is pinned to a leg (a barbell split squat logs each leg's set with the bar on both
+    cables); only one did -> that cable alone, so a stray rep on the idle cable doesn't double the load.
+    Without `reps`, or when neither cable counted most of them: a pinned side (1/2) is that side's
+    array max, alone; otherwise, when both cables are populated, max(left) + max(right). Never zip the
+    two arrays by index, they're independent ragged telemetry series. `drop`: reps (from
+    false_starts) left out of every series, which false_starts has checked line up.
     """
     def series(key: str) -> list[float]:
         values = nums(detail.get(key))
@@ -112,6 +120,12 @@ def set_load(detail: dict, side: int | None, drop: set[int] | frozenset = frozen
 
     left = series("leftWeights")
     right = series("rightWeights")
+    if reps:
+        full_left, full_right = (len(s) >= CABLE_SHARE * reps for s in (left, right))
+        if full_left and full_right:
+            return max(left) + max(right)
+        if full_left or full_right:
+            return max(left if full_left else right)
     if side == 1 and left:
         return max(left)
     if side == 2 and right:
@@ -146,7 +160,7 @@ def _list_set(kind: str, raw: dict, index: int) -> dict:
     if drop:
         entry["falseStarts"] = len(drop)    # counted by the machine, left out of reps and load
     if kind == "reps":
-        load = set_load(detail, side, drop)
+        load = set_load(detail, side, drop, done)
         entry["weight"] = round(load, 1) if load is not None else None
     if kind == "level":
         levels = nums(raw.get("level")) or nums(detail.get("level"))

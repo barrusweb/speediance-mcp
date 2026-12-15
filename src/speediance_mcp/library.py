@@ -35,6 +35,7 @@ def summarize_exercise(raw: dict, names: dict[int, str] | None = None) -> dict:
         "equipmentIds": equipment_ids,
         "equipment": [names.get(i, f"accessory {i}") for i in equipment_ids],
         "unilateral": raw.get("isLeftRight") == 1,
+        "barOrBelt": raw.get("isBarbell") == 1,     # the bar or the belt: on both cables, one-sided or not
         "kind": kind_of(raw),
         "recommendedWeightKg": raw.get("recommendedWeight"),  # the library's recommendation is in kg
     }

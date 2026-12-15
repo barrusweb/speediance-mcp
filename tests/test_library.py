@@ -20,6 +20,12 @@ class TestLibrary(unittest.TestCase):
         self.assertTrue(next(i for i in ITEMS if i["groupId"] == 600)["unilateral"])
         self.assertEqual(library.variant_id(fx.LIBRARY[0]), 3210)
 
+    def test_bar_or_belt_movements_are_marked(self):
+        raw = dict(fx.LIBRARY[0], isLeftRight=1, isBarbell=1)          # e.g. a barbell split squat
+        item = library.summarize_exercise(raw, NAMES)
+        self.assertEqual((item["unilateral"], item["barOrBelt"]), (True, True))
+        self.assertFalse(library.summarize_exercise(dict(fx.LIBRARY[0], isBarbell=0), NAMES)["barOrBelt"])
+
     def test_unknown_accessory_id_is_named_generically(self):
         raw = dict(fx.LIBRARY[0], accessories="4,99")
         self.assertEqual(library.summarize_exercise(raw, NAMES)["equipment"], ["Barbell", "accessory 99"])

@@ -43,6 +43,31 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(parsing.set_load(detail, 1), 22.0)
         self.assertEqual(parsing.set_load(detail, 2), 26.0)
 
+    def test_rep_counts_say_which_cables_carried_the_load(self):
+        # A barbell split squat: each leg's set is pinned, but the bar is on both cables, which both
+        # count every rep, so the load is the bar's: 20 + 20.
+        bar = {"weights": [40.0] * 8, "leftWeights": [20.0] * 8, "rightWeights": [20.0] * 8}
+        self.assertEqual(parsing.set_load(bar, 1, reps=8), 40.0)
+        self.assertEqual(parsing.set_load(bar, 2, reps=8), 40.0)
+        # A single-leg movement on one cable (not necessarily the pinned side's): that cable alone.
+        one = {"weights": [18.0] * 10, "rightWeights": [18.0] * 10}
+        self.assertEqual(parsing.set_load(one, 1, reps=10), 18.0)
+        # A stray rep on the idle cable doesn't double the load, pinned or not.
+        stray = {"leftWeights": [30.0], "rightWeights": [30.0] * 9}
+        self.assertEqual(parsing.set_load(stray, None, reps=10), 30.0)
+        self.assertEqual(parsing.set_load({"leftWeights": [15.0] * 9, "rightWeights": [15.0]}, 1, reps=10), 15.0)
+        # Neither cable counted most reps: as without counts.
+        self.assertEqual(parsing.set_load({"leftWeights": [20.0] * 3, "rightWeights": [24.0] * 3}, 1, reps=10), 20.0)
+
+    def test_a_pinned_barbell_set_parses_to_the_bars_load(self):
+        def pinned(side):
+            return {"finishedCount": 8, "targetCount": 8, "time": 10, "leftRight": side,
+                    "trainingInfoDetail": {"weights": [40.0] * 8, "leftWeights": [20.0] * 8,
+                                           "rightWeights": [20.0] * 8}}
+        (ex,) = parsing.parse_list_exercises([{"actionLibraryName": "Barbell Split Squat",
+                                               "finishedReps": [pinned(1), pinned(2)]}])
+        self.assertEqual([(s["side"], s["weight"]) for s in ex["setLog"]], [(1, 40.0), (2, 40.0)])
+
 
 class TestFalseStarts(unittest.TestCase):
     """A rep the machine counted that barely moved (too heavy, so the user turned the load down)."""
@@ -77,7 +102,9 @@ class TestFalseStarts(unittest.TestCase):
         self.assertEqual((log["reps"], log["weight"]), (8, 60.0))
 
     def test_a_pinned_side_is_judged_on_its_own_cable(self):
-        st = self._set([0.4] * 6, [0.01] + [0.4] * 5, [20.0] * 6, [40.0] + [20.0] * 5, side=2)
+        # one cable worked (the idle one reports nothing): its barely-moved first rep is a false start
+        st = self._set([], [0.01] + [0.4] * 5, [], [40.0] + [20.0] * 5, done=6, side=2)
+        st["trainingInfoDetail"]["weights"] = [40.0] + [20.0] * 5
         log = parsing._list_set("reps", st, 1)
         self.assertEqual((log["reps"], log["weight"]), (5, 20.0))
 

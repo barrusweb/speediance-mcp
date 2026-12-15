@@ -121,7 +121,7 @@ def _resolve_specs(app, exercises) -> list[dict]:
                 raise ToolError(f"{item['name']}: resistance level must be {low}-{high} on rowing/ski "
                                 f"(got {', '.join(map(str, bad))}).")
         specs.append({"groupId": item["groupId"], "variantId": vid, "name": item["name"], "kind": item["kind"],
-                      "unilateral": item["unilateral"], "sets": sets})
+                      "unilateral": item["unilateral"], "barOrBelt": item.get("barOrBelt", False), "sets": sets})
     return specs
 
 
@@ -150,7 +150,8 @@ def _specs_from_stored(app, detail: dict) -> list[dict]:
             raise ToolError(f"Can't safely rebuild '{item['name']}' from its stored form ({exc}) — "
                             "pass the full exercises list instead.") from None
         specs.append({"groupId": item["groupId"], "variantId": exercise["actionLibraryId"], "name": item["name"],
-                      "kind": item["kind"], "unilateral": item["unilateral"], "sets": validated,
+                      "kind": item["kind"], "unilateral": item["unilateral"],
+                      "barOrBelt": item.get("barOrBelt", False), "sets": validated,
                       "sportMode": exercise.get("sportMode"),
                       "selectCompletionMethod": exercise.get("selectCompletionMethod")})
     return specs
