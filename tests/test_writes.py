@@ -130,7 +130,8 @@ class TestReadAndVerify(unittest.TestCase):
             {"sort": 1, "title": "Row", "actionLibraryId": 3210, "templatePresetId": -1, "setsAndReps": "12,10",
              "weights": "30.0,40.0", "level": "0,0", "leftRight": "0,0", "breakTime2": "60,90"}]}
         exercise = writes.read_template(detail)["exercises"][0]
-        self.assertEqual(exercise["sets"][1], {"count": 10, "weight": 40.0, "level": 0, "side": None, "rest": 90})
+        self.assertEqual(exercise["sets"][1], {"count": 10, "weight": 40.0, "level": 0, "side": None, "rest": 90,
+                                                "timed": False})
         self.assertEqual(writes.sets_for_kind("reps", exercise["sets"])[0],
                          {"reps": 12, "weight": 30.0, "side": None, "rest": 60})
 
@@ -295,3 +296,44 @@ class TestDynamicWeightModes(unittest.TestCase):
         stored = {"actionLibraryList": [dict(body["actionLibraryList"][0], sportMode="1")]}
         self.assertTrue(any("modes sent 3" in p for p in writes.verify(body, stored)))
         self.assertEqual(writes.verify(body, {"actionLibraryList": [dict(body["actionLibraryList"][0])]}), [])
+
+
+class TestTimedWeightedSets(unittest.TestCase):
+    """A reps movement switched to time in the app: selectCompletionMethod 0 per set, the seconds where the
+    reps go, the weight kept (as the app stored a 3 x 60 s dual-handle dead bug at 40 lb)."""
+    APP = {"sort": 1, "title": "Dead Bug", "actionLibraryId": 4260, "templatePresetId": -1, "setsAndReps": "60,60,60",
+           "weights": "40,40,40", "level": "0,0,0", "leftRight": "0,0,0", "breakTime2": "30,30,30",
+           "sportMode": "1,1,1", "selectCompletionMethod": "0,0,0", "completionMethod": 1, "countType": 2}
+
+    def spec(self, sets):
+        return {"groupId": 42, "variantId": 4260, "name": "Dead Bug", "kind": "reps", "unilateral": False,
+                "sets": writes.validate_sets("reps", sets, 30)}
+
+    def test_written_like_the_app(self):
+        spec = self.spec([{"seconds": 60, "weight": 40}] * 3)
+        self.assertEqual(spec["sets"][0], {"seconds": 60, "weight": 40.0, "side": None, "rest": 30})
+        action = writes.build_template("x", [spec], unit="lb", device_type=1)["actionLibraryList"][0]
+        self.assertEqual((action["setsAndReps"], action["weights"], action["selectCompletionMethod"], action["capacity"]),
+                         ("60,60,60", "40.0,40.0,40.0", "0,0,0", 0.0))
+        body = writes.build_template("x", [spec], unit="lb", device_type=1)
+        self.assertEqual(writes.verify(body, {"actionLibraryList": [dict(self.APP, actionLibraryId=4260)]}), [])
+
+    def test_read_back_as_seconds_and_weight(self):
+        sets = writes.read_template({"actionLibraryList": [self.APP]})["exercises"][0]["sets"]
+        self.assertEqual(writes.sets_for_kind("reps", sets)[0], {"seconds": 60, "weight": 40.0, "side": None, "rest": 30})
+
+    def test_back_to_reps_drops_the_timed_method(self):
+        spec = dict(self.spec([{"reps": 10, "weight": 40}] * 3), selectCompletionMethod="0,0,0")
+        action = writes.build_template("x", [spec], unit="lb", device_type=1)["actionLibraryList"][0]
+        self.assertEqual((action["setsAndReps"], action["selectCompletionMethod"]), ("10,10,10", "1,1,1"))
+
+    def test_a_server_that_dropped_the_timed_switch_is_caught(self):
+        body = writes.build_template("x", [self.spec([{"seconds": 60, "weight": 40}] * 3)], unit="lb", device_type=1)
+        stored = dict(self.APP, selectCompletionMethod="1,1,1")
+        self.assertIn("timed", writes.verify(body, {"actionLibraryList": [stored]})[0])
+
+    def test_mixed_or_eccentric_refused(self):
+        with self.assertRaisesRegex(ValueError, "not a mix"):
+            writes.validate_sets("reps", [{"seconds": 60, "weight": 40}, {"reps": 10, "weight": 40}])
+        with self.assertRaisesRegex(ValueError, "timed set"):
+            writes.validate_sets("reps", [{"seconds": 60, "weight": 40, "mode": "eccentric"}])

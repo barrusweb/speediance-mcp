@@ -204,6 +204,10 @@ def create_workout(app, name: str, exercises: list[dict]) -> dict:
     """Create a custom workout template. `exercises` is an ordered list of
     {"name": "..." or "group_id": N, "sets": [...], "rest_seconds": 60}. Sets by movement kind:
     reps -> {"reps": 10, "weight": 50}; timed -> {"seconds": 45}; Vita (level) -> {"seconds": 30, "level": 12};
+    a reps movement held for time instead (the app's "timed" switch) -> {"seconds": 45, "weight": 20}: the machine
+    gives the weight for the time and counts no reps. Use it where the cable barely moves, so reps aren't
+    counted (a dead bug, a Pallof hold, other isometric holds); every set of that
+    exercise then gives seconds. get_workout shows such sets the same way: pass them back to keep them timed.
     rowing/ski -> {"seconds": 240, "level": 6} where level is the resistance level 1-10 (optional; if given,
     give it on every set). The machine applies only the FIRST set's level to an exercise entry, so pieces at different
     resistances must be separate entries.
