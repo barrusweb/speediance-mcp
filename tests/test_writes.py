@@ -337,3 +337,19 @@ class TestTimedWeightedSets(unittest.TestCase):
             writes.validate_sets("reps", [{"seconds": 60, "weight": 40}, {"reps": 10, "weight": 40}])
         with self.assertRaisesRegex(ValueError, "timed set"):
             writes.validate_sets("reps", [{"seconds": 60, "weight": 40, "mode": "eccentric"}])
+
+
+class TestHandleWeight(unittest.TestCase):
+    def test_half_the_total_rounded_half_up_to_the_unit_step(self):
+        from speediance_mcp.speediance.writes import handle_weight
+        self.assertEqual([handle_weight(t, "lb") for t in (110, 115, 113, 90)], [55, 58, 57, 45])
+        self.assertEqual([handle_weight(t, "kg") for t in (25, 25.4, 25.6)], [12.5, 12.5, 13.0])
+
+    def test_build_template_halves_only_dual_handle_specs(self):
+        from speediance_mcp.speediance.writes import build_template
+        sets = [{"reps": 10, "weight": 100.0, "side": None, "rest": 60}]
+        body = build_template("t", [{"groupId": 1, "variantId": 10, "kind": "reps", "unilateral": False,
+                                     "dualHandle": True, "sets": sets},
+                                    {"groupId": 2, "variantId": 20, "kind": "reps", "unilateral": False,
+                                     "sets": sets}], unit="lb", device_type=1)
+        self.assertEqual([a["weights"] for a in body["actionLibraryList"]], ["50.0", "100.0"])

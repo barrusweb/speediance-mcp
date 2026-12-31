@@ -119,7 +119,7 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(code, 0)
         creds = load_credentials(self.home)
         self.assertEqual((creds.token, creds.unit, creds.password), ("new-token", "lb", None))
-        self.assertIn("Cached 7 exercises", out)
+        self.assertIn("Cached 8 exercises", out)
         self.assertNotIn("new-token", out)
 
     def test_login_remembers_password_by_default_without_prompting(self):

@@ -159,14 +159,15 @@ CALENDAR_2026_08 = [
 
 TABS = [{"id": 10, "name": "Training"}, {"id": 11, "name": "Row & Ski"}]
 GROUPS_BY_TAB = {
-    10: [{"trainingPartId2": 11, "actionLibraryGroupList": [{"id": g} for g in (321, 416, 294, 600, 700, 424)]}],
+    10: [{"trainingPartId2": 11, "actionLibraryGroupList": [{"id": g} for g in (321, 416, 294, 600, 700, 424, 610)]}],
     11: [{"trainingPartId2": 18, "actionLibraryGroupList": [{"id": 900}]}],
 }
 
 
 def _exercise(gid, title, *, tab="Training", accessories="4", body="Back", muscle="Lats",
-               unilateral=0, completion=1, stat=0):
-    return {"id": gid, "title": title, "tabName": tab, "accessories": accessories, "isLeftRight": unilateral,
+               unilateral=0, completion=1, stat=0, cables=None, barbell=None):
+    extra = {k: v for k, v in (("countType", cables), ("isBarbell", barbell)) if v is not None}
+    return {**extra, "id": gid, "title": title, "tabName": tab, "accessories": accessories, "isLeftRight": unilateral,
             "completionMethod": completion, "dataStatType": stat, "recommendedWeight": 20.0,
             "context": f"How to do {title}.", "motionFeeling": "Squeeze at the top.",
             "img": f"https://example.test/{gid}.png",
@@ -176,7 +177,7 @@ def _exercise(gid, title, *, tab="Training", accessories="4", body="Back", muscl
 
 
 LIBRARY = [
-    _exercise(321, "Barbell Bent Over Row"),
+    _exercise(321, "Barbell Bent Over Row", cables=2, barbell=1),
     _exercise(416, "Seated Barbell Lat Pulldown", accessories="4,1"),
     _exercise(294, "Standing Barbell Biceps Curl", body="Arms", muscle="Biceps"),
     _exercise(600, "Single Arm Cable Row", accessories="5", unilateral=1),
@@ -184,6 +185,8 @@ LIBRARY = [
     _exercise(900, "Aerobic Rowing", tab="Row & Ski", accessories="8", body="Full Body", muscle="Cardio",
               completion=2),
     _exercise(424, "Seated Barbell Row"),
+    _exercise(610, "Incline Dual-Handle Chest Press", accessories="5,9", body="Chest", muscle="Pecs",
+              cables=2, barbell=0),
 ]
 
 ACCESSORIES = [

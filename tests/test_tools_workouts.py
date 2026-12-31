@@ -483,3 +483,61 @@ class TestRowSkiResistanceLevel(unittest.TestCase):
         self.assertTrue(is_row_ski({"accessories": "4,8"}))
         self.assertTrue(is_row_ski({"accessories": "", "tabName": "Row & Ski"}))
         self.assertFalse(is_row_ski({"accessories": "5", "tabName": "Training"}))
+
+
+class TestDualHandleWeights(unittest.TestCase):
+    """A handle on each cable: the tools take and show both handles together (as the history records it);
+    the template stores one handle's weight (verified live)."""
+
+    PRESS = {"name": "incline dual-handle chest press"}
+
+    def _create(self, sets, *more):
+        store = TemplateStore()
+        app, _ = make_app(self, store.routes())
+        out = workouts.create_workout(app, "Push", [{**self.PRESS, "sets": sets}, *more])
+        return store, app, out
+
+    def test_the_total_is_saved_per_handle(self):
+        store, _, out = self._create([{"reps": 12, "weight": 110}, {"reps": 12, "weight": 110}, {"reps": 12, "weight": 90}],
+                                     {"name": "barbell bent over row", "sets": [{"reps": 10, "weight": 110}]})
+        press, row = store.posts[0]["actionLibraryList"]
+        self.assertEqual(press["weights"], "55.0,55.0,45.0")
+        self.assertEqual(row["weights"], "110.0")           # the bar's weight is already the total
+        self.assertTrue(out["verified"])
+        self.assertEqual(out["perHandle"], {"Incline Dual-Handle Chest Press": [55.0, 55.0, 45.0]})
+        self.assertNotIn("roundedToHandleStep", out)
+
+    def test_an_odd_total_rounds_to_a_whole_pound_per_handle_and_says_so(self):
+        store, _, out = self._create([{"reps": 12, "weight": 115}])
+        self.assertEqual(store.posts[0]["actionLibraryList"][0]["weights"], "58.0")
+        self.assertEqual(out["roundedToHandleStep"],
+                         ["Incline Dual-Handle Chest Press: 115 lb in all -> 58 per handle (116 in all)"])
+
+    def test_a_timed_hold_is_halved_too(self):
+        store, _, _ = self._create([{"seconds": 60, "weight": 80}])
+        self.assertEqual(store.posts[0]["actionLibraryList"][0]["setsAndReps"], "60")
+        self.assertEqual(store.posts[0]["actionLibraryList"][0]["selectCompletionMethod"], "0")
+        self.assertEqual(store.posts[0]["actionLibraryList"][0]["weights"], "40.0")
+
+    def test_get_workout_shows_both_handles_and_what_the_app_shows(self):
+        store, app, _ = self._create([{"reps": 12, "weight": 110}, {"reps": 12, "weight": 90}],
+                                     {"name": "barbell bent over row", "sets": [{"reps": 10, "weight": 110}]})
+        press, row = workouts.get_workout(app, store.rows[-1]["code"])["exercises"]
+        self.assertEqual([s["weight"] for s in press["sets"]], [110.0, 90.0])
+        self.assertEqual((press["dualHandle"], press["perHandle"]), (True, [55.0, 45.0]))
+        self.assertEqual([s["weight"] for s in row["sets"]], [110.0])
+        self.assertNotIn("dualHandle", row)
+
+    def test_a_rename_keeps_the_stored_handle_weights(self):
+        store, app, _ = self._create([{"reps": 12, "weight": 110}, {"reps": 12, "weight": 90}])
+        workouts.update_workout(app, store.rows[-1]["code"], name="Push v2")
+        self.assertEqual(store.posts[-1]["actionLibraryList"][0]["weights"], "55.0,45.0")
+
+    def test_passing_get_workout_back_changes_nothing(self):
+        store, app, _ = self._create([{"reps": 12, "weight": 114}, {"reps": 12, "weight": 100}])
+        code = store.rows[-1]["code"]
+        got = workouts.get_workout(app, code)
+        exercises = [{"group_id": 610, "sets": [{k: v for k, v in s.items() if k != "side"} for s in e["sets"]]}
+                     for e in got["exercises"]]
+        workouts.update_workout(app, code, exercises=exercises)
+        self.assertEqual(store.posts[-1]["actionLibraryList"][0]["weights"], "57.0,50.0")

@@ -4,7 +4,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from ..library import ROW_SKI_LEVELS, accessory_names, is_row_ski, summarize_exercise, variant_id
 from ..speediance.client import Rejected
-from ..speediance.writes import build_template, read_template, sets_for_kind, validate_sets, verify
+from ..speediance.writes import (build_template, handle_weight, read_template, sets_for_kind, validate_sets,
+                                 verify)
 from ._common import resolve_group
 
 MAX_NAME = 60
@@ -54,7 +55,9 @@ def list_my_workouts(app) -> dict:
 def get_workout(app, code: str) -> dict:
     """A template's full prescription: exercises in order, each set's reps (or seconds), weight,
     Vita level, side and rest. Weights are in displayUnit. Each exercise's `unilateral` says whether
-    Speediance treats it as one-sided: only those sets may name a side."""
+    Speediance treats it as one-sided: only those sets may name a side. On a `dualHandle` movement (a handle
+    on each cable) the weight is both handles together, the number the training history records; the app
+    shows half of it on each handle (`perHandle`)."""
     row = _row_by_code(app, code)
     detail = app.api.template(row["code"])
     if not detail:
@@ -69,7 +72,39 @@ def get_workout(app, code: str) -> dict:
             exercise["kind"] = _row_ski_kind(raw, summary["kind"],
                                              any(s.get("level") for s in exercise["sets"]))
             exercise["sets"] = sets_for_kind(exercise["kind"], exercise["sets"])
+            if summary["dualHandle"]:
+                exercise["dualHandle"] = True
+                exercise["perHandle"] = [s.get("weight") for s in exercise["sets"]]
+                exercise["sets"] = _both_handles(exercise["sets"])
     return {**workout, "displayUnit": app.api.unit}
+
+
+def _both_handles(sets: list[dict]) -> list[dict]:
+    """Stored per-handle sets as both handles together (the unit the tools and the history use)."""
+    return [dict(s, weight=round(s["weight"] * 2, 1)) if s.get("weight") else s for s in sets]
+
+
+def _handle_report(specs: list[dict], unit: str) -> dict:
+    """What the app will show for dual-handle movements, and any total that couldn't be halved exactly."""
+    per_handle, rounded = {}, []
+    for spec in specs:
+        if not spec.get("dualHandle"):
+            continue
+        weights = [s["weight"] for s in spec["sets"] if s.get("weight")]
+        halves = [handle_weight(w, unit) for w in weights]
+        if weights:
+            per_handle[spec["name"]] = halves
+        for w, h in zip(weights, halves):
+            if abs(h * 2 - w) > 0.05:
+                rounded.append(f"{spec['name']}: {w:g} {unit} in all -> {h:g} per handle ({h * 2:g} in all)")
+    out = {}
+    if per_handle:
+        out["perHandle"] = per_handle
+        out["handleNote"] = ("Dual-handle weights were given as both handles together and saved per handle; "
+                             "perHandle is what the app shows on each.")
+    if rounded:
+        out["roundedToHandleStep"] = sorted(set(rounded))
+    return out
 
 
 def _row_ski_kind(raw: dict, kind: str, has_level: bool) -> str:
@@ -121,7 +156,8 @@ def _resolve_specs(app, exercises) -> list[dict]:
                 raise ToolError(f"{item['name']}: resistance level must be {low}-{high} on rowing/ski "
                                 f"(got {', '.join(map(str, bad))}).")
         specs.append({"groupId": item["groupId"], "variantId": vid, "name": item["name"], "kind": item["kind"],
-                      "unilateral": item["unilateral"], "barOrBelt": item.get("barOrBelt", False), "sets": sets})
+                      "unilateral": item["unilateral"], "barOrBelt": item.get("barOrBelt", False),
+                      "dualHandle": item.get("dualHandle", False), "sets": sets})
     return specs
 
 
@@ -144,6 +180,8 @@ def _specs_from_stored(app, detail: dict) -> list[dict]:
                             "(or has no stored weight), so a name-only update could zero its loads; "
                             "pass the full exercises list instead.")
         sets = sets_for_kind(item["kind"], exercise["sets"])
+        if item.get("dualHandle"):
+            sets = _both_handles(sets)       # stored per handle; build_template halves it again
         try:
             validated = validate_sets(item["kind"], sets)
         except ValueError as exc:
@@ -151,7 +189,8 @@ def _specs_from_stored(app, detail: dict) -> list[dict]:
                             "pass the full exercises list instead.") from None
         specs.append({"groupId": item["groupId"], "variantId": exercise["actionLibraryId"], "name": item["name"],
                       "kind": item["kind"], "unilateral": item["unilateral"],
-                      "barOrBelt": item.get("barOrBelt", False), "sets": validated,
+                      "barOrBelt": item.get("barOrBelt", False), "dualHandle": item.get("dualHandle", False),
+                      "sets": validated,
                       "sportMode": exercise.get("sportMode"),
                       "selectCompletionMethod": exercise.get("selectCompletionMethod")})
     return specs
@@ -216,7 +255,10 @@ def create_workout(app, name: str, exercises: list[dict]) -> dict:
     take a side: Speediance rejects it, so work both sides in one set. Also "rest", and on
     reps sets "mode": "standard" | "eccentric" | "chains" (Dynamic Weight; omitted = standard. get_workout shows each set's mode: pass it back
     to keep it).
-    Weights are in displayUnit. The template is read back after saving; verified:false means Speediance
+    Weights are in displayUnit, and on a `dualHandle` movement (a handle on each cable: list_exercises and
+    get_workout say which) they are both handles together, as the training history records them: give 110
+    for 55 on each handle. They are saved per handle, rounded to the machine's step, and the reply's
+    perHandle says what the app will show. The template is read back after saving; verified:false means Speediance
     stored something different — tell the user. Never program a ⊘avoided movement unless asked by name.
     The reply carries the user's hardConstraints and legacyUnreviewed facts when there are any.
     Re-check these against the workout before telling the user it's done."""
@@ -235,7 +277,8 @@ def create_workout(app, name: str, exercises: list[dict]) -> dict:
     if not created:
         raise ToolError("Speediance accepted the workout but it isn't in your list yet — check list_my_workouts "
                         "before retrying, to avoid a duplicate.")
-    return {**_verified(app, body, max(created, key=lambda r: r.get("id") or 0)), **avoided, **_fact_guard(app)}
+    return {**_verified(app, body, max(created, key=lambda r: r.get("id") or 0)), **_handle_report(specs, app.api.unit),
+            **avoided, **_fact_guard(app)}
 
 
 def update_workout(app, template_id: str | int, name: str | None = None, exercises: list[dict] | None = None) -> dict:
@@ -278,7 +321,8 @@ def update_workout(app, template_id: str | int, name: str | None = None, exercis
     # Don't fabricate the name when the row is missing; report the mismatch instead.
     result_row = {"id": matching.get("id") if matching else row["id"], "code": row["code"],
                   "name": matching.get("name") if matching else None}
-    out = {**_verified(app, body, result_row), **avoided, **_fact_guard(app)}
+    out = {**_verified(app, body, result_row), **(_handle_report(specs, app.api.unit) if exercises is not None else {}),
+           **avoided, **_fact_guard(app)}
     if problems:
         out["verified"] = False
         out["mismatches"] = problems + out.get("mismatches", [])

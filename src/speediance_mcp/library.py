@@ -20,6 +20,14 @@ def _ids(csv) -> list[int]:
     return [int(x) for x in str(csv or "").split(",") if x.strip().isdigit()]
 
 
+def is_dual_handle(raw: dict) -> bool:
+    """Two separate attachments, one on each cable (dual handles, straps, ankle straps): countType 2 and
+    not the bar or belt. A template stores such a movement's weight per handle, while the training history
+    records both cables added together (verified live: a template's per-handle weight came back doubled in the
+    history; the bar, the belt and one-cable movements store and record the same number)."""
+    return raw.get("countType") == 2 and raw.get("isBarbell") != 1
+
+
 def summarize_exercise(raw: dict, names: dict[int, str] | None = None) -> dict:
     names = names or {}
     main = raw.get("mainMuscleGroupList") or []
@@ -36,6 +44,7 @@ def summarize_exercise(raw: dict, names: dict[int, str] | None = None) -> dict:
         "equipment": [names.get(i, f"accessory {i}") for i in equipment_ids],
         "unilateral": raw.get("isLeftRight") == 1,
         "barOrBelt": raw.get("isBarbell") == 1,     # the bar or the belt: on both cables, one-sided or not
+        "dualHandle": is_dual_handle(raw),
         "kind": kind_of(raw),
         "recommendedWeightKg": raw.get("recommendedWeight"),  # the library's recommendation is in kg
     }

@@ -207,11 +207,31 @@ def _sport_mode_csv(spec: dict) -> str:
     return _stored_mode_csv(spec, "sportMode", len(sets))
 
 
+HANDLE_STEP = {"lb": 1.0, "kg": 0.5}   # the smallest per-handle step: whole pounds, half kilos
+
+
+def handle_weight(total: float, unit: str) -> float:
+    """One handle's weight for a dual-handle movement given as both handles together, rounded half up to
+    the account's step (115 lb -> 58 per handle)."""
+    step = HANDLE_STEP.get(unit, 1.0)
+    return math.floor(total / 2 / step + 0.5) * step
+
+
+def per_handle_sets(spec: dict, unit: str) -> list[dict]:
+    """A spec's sets as the template stores them: on a dual-handle movement the weight is one handle's,
+    half the total the caller gave (and the history records); anything else as given."""
+    if not spec.get("dualHandle"):
+        return spec["sets"]
+    return [dict(s, weight=handle_weight(s["weight"], unit)) if s.get("weight") else s for s in spec["sets"]]
+
+
 def build_template(name: str, specs: list[dict], *, unit: str, device_type: int, template_id=None) -> dict:
+    """specs' weights are what the machine pulls in all: a dual-handle movement's is both handles together,
+    stored per handle (per_handle_sets)."""
     preset = -1 if unit == "lb" else 1
     actions, total = [], 0.0
     for spec in specs:
-        sets, kind = spec["sets"], spec["kind"]
+        sets, kind = per_handle_sets(spec, unit), spec["kind"]
         timed = kind != "reps"
         # A weighted movement held for time keeps its weight but has no reps, so no volume.
         capacity = 0.0 if timed else sum(s["reps"] * s["weight"] for s in sets if "reps" in s)

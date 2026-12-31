@@ -51,3 +51,12 @@ class TestLibrary(unittest.TestCase):
         self.assertEqual(library.filter_exercises(ITEMS, marks=marks)[0]["groupId"], 294)  # preferred first
         self.assertEqual(len(library.filter_exercises(ITEMS, limit=2)), 2)
         self.assertEqual([r["groupId"] for r in library.filter_exercises(ITEMS, kind="level")], [700])
+
+
+class TestDualHandle(unittest.TestCase):
+    def test_two_cables_without_the_bar_or_belt(self):
+        from speediance_mcp.library import is_dual_handle, summarize_exercise
+        self.assertTrue(is_dual_handle({"countType": 2, "isBarbell": 0}))
+        self.assertFalse(is_dual_handle({"countType": 2, "isBarbell": 1}))    # bar or belt: stored as the total
+        self.assertFalse(is_dual_handle({"countType": 1, "isBarbell": 0}))    # one cable
+        self.assertTrue(summarize_exercise({"id": 1, "countType": 2, "isBarbell": 0})["dualHandle"])

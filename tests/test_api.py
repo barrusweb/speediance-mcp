@@ -93,14 +93,14 @@ class TestAPI(unittest.TestCase):
     def test_library_fetches_once_then_uses_disk_cache(self):
         api, fake, home = self.make(clock=lambda: 5000.0)
         items = api.library()
-        self.assertEqual({i["id"] for i in items}, {321, 416, 294, 600, 700, 900, 424})
+        self.assertEqual({i["id"] for i in items}, {321, 416, 294, 600, 700, 900, 424, 610})
         batch = fake.calls("GET", "/api/app/actionLibraryGroup/list")
         self.assertEqual(len(batch), 1)
-        self.assertEqual(len(batch[0].url.params.get_list("ids")), 7)
+        self.assertEqual(len(batch[0].url.params.get_list("ids")), 8)
         api.library()
         self.assertEqual(len(fake.calls("GET", "/api/app/actionLibraryTab/list")), 1)
         cached = json.loads(next(home.glob("library-*.json")).read_text(encoding="utf-8"))
-        self.assertEqual(len(cached["items"]), 7)
+        self.assertEqual(len(cached["items"]), 8)
 
     def test_stale_library_cache_is_refetched(self):
         now = {"t": 0.0}
@@ -132,7 +132,7 @@ class TestAPI(unittest.TestCase):
             t.start()
         for t in threads:
             t.join(timeout=10)
-        self.assertEqual([len(r) for r in results], [7, 7])
+        self.assertEqual([len(r) for r in results], [8, 8])
         self.assertEqual(len(fake.calls("GET", "/api/app/actionLibraryTab/list")), 1)
 
     def test_accessories_are_memoized(self):
